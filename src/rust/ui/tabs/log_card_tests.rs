@@ -199,6 +199,7 @@ fn final_cards_paint_capture_only_quality_and_diagnostic_numbers_once() {
             "Mic quality: Low — weak signal relative to noise",
         ),
         (0.99, 0.00001, "Mic quality: Low — risk of clipping"),
+        (1.125, 0.00001, "Mic quality: Low — risk of clipping"),
         (0.006, 0.00001, "Mic quality: Adequate — quiet signal"),
         (0.10, 0.025, "Mic quality: Usable — limited contrast"),
         (0.10, 0.00001, "Mic quality: Good"),
@@ -208,7 +209,12 @@ fn final_cards_paint_capture_only_quality_and_diagnostic_numbers_once() {
         payload["post_processor"] = serde_json::json!("groq");
         payload["post_mode"] = serde_json::json!("clean");
         payload["health_grade"] = serde_json::json!("poor");
-        let log = format!("[utterance] {payload}");
+        let log = worker_utterance_log_line(&WorkerEvent {
+            event: "utterance".to_owned(),
+            state: None,
+            payload,
+        })
+        .unwrap();
         let minimal = painted_card(&log, LogViewMode::Minimal, "en", 300.0);
         assert!(minimal.contains("Spoken words."));
         assert!(minimal.contains("Final"));
@@ -216,6 +222,10 @@ fn final_cards_paint_capture_only_quality_and_diagnostic_numbers_once() {
         assert!(minimal.contains("Post-processing: clean (groq)"));
         let diagnostic = painted_card(&log, LogViewMode::Diagnostic, "en", 900.0);
         assert!(diagnostic.contains(verdict), "{diagnostic}");
+        assert!(
+            diagnostic.contains(&format!("peak={amplitude:.3}")),
+            "{diagnostic}"
+        );
         for metric in ["raw=", "peak=", "noise=", "snr=", "gain="] {
             assert!(!minimal.contains(metric));
             assert_eq!(diagnostic.matches(metric).count(), 1, "{diagnostic}");
@@ -229,7 +239,9 @@ fn missing_or_malformed_measurements_do_not_paint_mic_quality() {
     let mut malformed = synthetic_input(0.10, 0.00001);
     malformed["text"] = serde_json::json!("Malformed");
     malformed["audio_peak"] = serde_json::json!("NaN");
-    for payload in [legacy, malformed] {
+    let mut negative_peak = malformed.clone();
+    negative_peak["audio_peak"] = serde_json::json!(-0.1);
+    for payload in [legacy, malformed, negative_peak] {
         let log = format!("[utterance] {payload}");
         for mode in [LogViewMode::Minimal, LogViewMode::Diagnostic] {
             let painted = painted_card(&log, mode, "en", 900.0);

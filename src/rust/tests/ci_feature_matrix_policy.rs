@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-const KEPT_OFF_PR: [&str; 2] = ["shipping", "clippy-glow"];
+const KEPT_OFF_PR: [&str; 2] = ["shipping", "clippy-shipping"];
 
 fn rust_features_job() -> String {
     let workflow = std::fs::read_to_string(common::repo_root().join(".github/workflows/test.yml"))
@@ -73,7 +73,7 @@ fn cells(job: &str, event_name: &str) -> BTreeSet<String> {
 #[test]
 fn pull_requests_run_every_cell() {
     let job = rust_features_job();
-    let required: BTreeSet<_> = ["shipping", "clippy-glow", "features"]
+    let required: BTreeSet<_> = ["shipping", "clippy-shipping", "features"]
         .into_iter()
         .map(str::to_owned)
         .collect();
@@ -86,9 +86,11 @@ fn the_features_cell_checks_default_and_each_partial_feature_set() {
     let job = rust_features_job();
     let checks = step(&job, "Rust feature-set checks");
     assert!(checks.contains("matrix.profile.id == 'features'"));
-    assert!(checks
-        .lines()
-        .any(|line| line.contains("cargo check ") && line.ends_with("--all-targets")));
+    assert!(checks.lines().any(|line| {
+        line.contains("cargo clippy ")
+            && line.ends_with("--all-targets -- -D warnings")
+            && !line.contains("--features")
+    }));
     assert!(
         checks.contains("RUSTFLAGS: -D warnings"),
         "a partial feature set must compile without warnings"
@@ -146,7 +148,8 @@ fn default_feature_regressions_are_focused_and_cross_platform() {
     assert!(!default_tests.contains("runner.os"));
     assert!(default_tests.contains("--lib"));
     assert!(default_tests.contains("--bin wd"));
-    assert!(default_tests.contains("test("));
+    assert!(default_tests.contains("--test cli_worker"));
+    assert!(default_tests.contains("test(=run_help_succeeds_on_a_reduced_native_build)"));
     assert!(!default_tests.contains("--features"));
 }
 
@@ -158,13 +161,30 @@ fn shipping_format_and_clippy_report_do_not_repeat_work() {
     assert!(format.contains("runner.os == 'Linux'"));
     assert_eq!(job.matches("cargo fmt ").count(), 1);
 
-    let windows_clippy = step(&job, "Rust Clippy");
-    assert!(windows_clippy.contains("runner.os == 'Windows'"));
-    assert!(windows_clippy.contains("cargo clippy "));
-    let linux_clippy = step(&job, "Rust Clippy with a report for Sonar");
-    assert!(linux_clippy.contains("runner.os == 'Linux'"));
-    assert!(linux_clippy.contains("cargo clippy "));
-    assert!(linux_clippy.contains("--message-format=json"));
-    assert!(linux_clippy.contains("clippy-report.json"));
-    assert_eq!(job.matches("cargo clippy ").count(), 2);
+    let windows = step(&job, "Rust Clippy");
+    let linux = step(&job, "Rust Clippy with a report for Sonar");
+    for (body, os, features) in [
+        (windows, "Windows", "shipping-vulkan"),
+        (linux, "Linux", "shipping"),
+    ] {
+        let gate = format!("matrix.profile.id == 'clippy-shipping' && runner.os == '{os}'");
+        assert!(body.contains(&gate));
+        let command = body
+            .lines()
+            .find(|line| line.contains("cargo clippy "))
+            .expect("shipping Clippy command");
+        for arg in [
+            "--locked",
+            "--all-targets",
+            "--no-default-features",
+            "-D warnings",
+        ] {
+            assert!(command.contains(arg), "{os} Clippy lacks {arg}");
+        }
+        assert!(command.contains(&format!("--features {features} ")));
+    }
+    assert!(windows.contains("CMAKE_GENERATOR: Ninja"));
+    assert!(linux.contains("shell: bash")); // Enables pipefail for the Sonar report.
+    assert!(linux.contains("--message-format=json"));
+    assert!(linux.contains("clippy-report.json"));
 }

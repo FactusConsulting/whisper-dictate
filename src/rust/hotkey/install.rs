@@ -183,7 +183,7 @@ where
         config,
         move |action, _context| action_sink(action),
         manager::NoopRawTap,
-        || CoordinatorEventContext::default(),
+        CoordinatorEventContext::default,
         sinks,
     )
 }
@@ -210,7 +210,7 @@ where
         config,
         move |action, _context| action_sink(action),
         raw_tap,
-        || CoordinatorEventContext::default(),
+        CoordinatorEventContext::default,
         HotkeyActionSinks::default(),
     )
 }

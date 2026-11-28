@@ -53,13 +53,9 @@
 //!    same window that the user was pressing keys narrows the fault to
 //!    the OS listener path (message pump not delivering to the callback,
 //!    or hook never installed by rdev), not the tracker or coordinator.
-//!    On healthy sessions the thread retires after
-//!    [`HEARTBEAT_HEALTHY_QUOTA`] consecutive event-carrying beats so
-//!    an always-on tray install does not accumulate log noise
-//! indefinitely . Zero-event beats keep
-//!    the wedge signal alive and are coalesced to one line every
-//!    [`HEARTBEAT_IDLE_EMIT_EVERY`] beats to bound growth on idle
-//!    sessions too.
+//!    The thread stops after [`HEARTBEAT_HEALTHY_QUOTA`] consecutive beats
+//!    with events. Without events, it logs once every [`HEARTBEAT_IDLE_EMIT_EVERY`]
+//!    beats so an idle listener remains visible without flooding the log.
 //! 2. A **rate-limited per-event trace**: the first
 //!    [`RAW_EVENT_INITIAL_TRACE`] events always log, then every
 //!    [`RAW_EVENT_TRACE_EVERY`]th event. This surfaces the actual key

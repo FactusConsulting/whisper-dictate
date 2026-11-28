@@ -411,7 +411,7 @@ mod windows {
         let expected_commands = format!(
             "cargo install cargo-nextest --locked\n\
              cargo fmt --manifest-path src/rust/Cargo.toml --all -- --check\n\
-             cargo clippy {cargo_args} --all-targets --features ui-egui-glow -- -D warnings\n\
+             cargo clippy {shipping_args} --all-targets -- -D warnings\n\
              cargo nextest run {shipping_args} --profile ci\n\
              cargo test {shipping_args} --doc\n\
              ./target-linux/debug/wd --help\n\

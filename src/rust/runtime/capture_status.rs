@@ -75,10 +75,13 @@ impl CaptureReporter {
     }
 
     pub(crate) fn set_effective_device(&self, device: &str) {
-        *self
+        let mut effective = self
             .effective_audio_device
             .write()
-            .unwrap_or_else(|poison| poison.into_inner()) = device.to_owned();
+            .unwrap_or_else(|poison| poison.into_inner());
+        if effective.as_str() != device {
+            device.clone_into(&mut effective);
+        }
     }
 
     /// Plain log line on the runtime channel (shown in the UI debug log).
@@ -100,7 +103,11 @@ impl CaptureReporter {
     /// `None` clears the meter when the size cap closes the microphone early.
     pub(super) fn enqueue_audio_meter(&self, reading: Option<AudioMeterReading>) {
         let active = reading.is_some();
-        let state = if active { "recording" } else { "capture_lost" };
+        let state = if active {
+            "recording"
+        } else {
+            "recording_limit"
+        };
         let AudioMeterReading { raw_dbfs, peak } = reading.unwrap_or(AudioMeterReading {
             raw_dbfs: SILENCE_DBFS,
             peak: 0.0,

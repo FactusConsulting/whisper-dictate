@@ -14,12 +14,12 @@ profiles:
 | `audio-capture` | Native microphone capture, device enumeration, and resampling. |
 | `rust-hotkeys` | Native global hotkey listeners and coordinator. |
 | `rust-injection` | Native typing and clipboard injection. |
-| `whisper-rs-local` | Local whisper.cpp transcription. |
+| `whisper-rs-local` | Build the whisper.cpp adapter. Local Whisper dictation also requires `whisper-rs-vulkan` and a suitable GPU. |
 | `nemotron-local` | In-process Nemotron 3.5 decoding through the dynamically loaded NeMo-Speech.cpp C ABI. Official runtime/model assets are cached and verified automatically on first use. |
-| `shipping` | Canonical CPU profile used by Linux, Nix, packaging, and exact-profile CI. |
-| `shipping-vulkan` | Canonical shipping profile plus whisper.cpp Vulkan acceleration for Windows artifacts. |
+| `shipping` | Linux release and Nix profile. Includes native capture and injection but not Vulkan for Whisper. |
+| `shipping-vulkan` | Adds Vulkan for local Whisper dictation. The Windows installer normally uses this profile. |
 
-Build the CPU shipping profile with:
+Build the Linux release profile with:
 
 ```bash
 cargo build --locked --release --manifest-path src/rust/Cargo.toml \
@@ -41,17 +41,17 @@ devcontainer up --workspace-folder .
 devcontainer exec --workspace-folder . cargo test --manifest-path src/rust/Cargo.toml
 ```
 
-On the repository's Windows development machines, run the local shipping gate:
+On Windows, start Rancher Desktop with the Moby engine enabled. Open PowerShell at the checkout root.
+Make sure `git` and `docker` are on `PATH`. Run the full Linux shipping gate:
 
 ```powershell
 pwsh -NoProfile -File scripts/dev/dev-check.ps1
 ```
 
-It uses Rancher Desktop's Docker `default` context to check formatting and run
-Clippy, one nextest suite (including repository policy), and doctests with the
-locked CPU `shipping` profile. It runs `wd --help`, `wd --version`, and
-`wd config path` directly on the binary built by nextest. PR CI checks alternate
-feature sets, platform-specific behavior, and release builds.
+The script uses the Docker `default` context. The first run needs network access for the image, Rust toolchain, and dependencies.
+The script checks Rust formatting. It runs Clippy on all targets with warnings denied, then runs nextest and doctests.
+All three Cargo checks use the locked `shipping` profile with default features disabled. Nextest includes the repository policy tests.
+It checks `wd --help`, `wd --version`, and `wd config path` with the binary from the test build.
 
 Build state lives in Docker named volumes rather than on the 9p bind mount:
 `whisper-dictate-dev-cargo-home` and `whisper-dictate-dev-rustup-home` (registry

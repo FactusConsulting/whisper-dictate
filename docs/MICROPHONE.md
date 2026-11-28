@@ -3,9 +3,12 @@
 In **Live dictation**, hold the push-to-talk shortcut to see the microphone's
 input level. If you use toggle mode, start recording to see the
 level. The bars stay dark in **Ready** because the app has closed the microphone.
+If you reach the recording limit, the app closes the microphone and keeps the recorded audio.
+**Limit reached** does not mean **Ready**. In toggle mode, press the shortcut once to finish the recording.
+In hold mode, release the shortcut. Wait for **Ready** before you start another recording.
 
 Linux can list software-routed audio inputs as well as hardware microphones.
-The `null` source generates silence, so it is not offered as a microphone
+The ALSA `null` source generates silence, so it is not offered as a microphone
 or used as the default. A source named `Monitor of …` carries playback from
 an output device, not speech from a microphone.
 
@@ -15,12 +18,11 @@ shows the microphone assessment separately from the failure reason. The
 assessment describes the captured signal, not how accurately the model
 transcribed it. Recordings with too little audio to measure have no assessment.
 
-The card shows signal-to-noise ratio (SNR) and input level. Switch the log to
-**Diagnostic** for peak and estimated noise floor. To take a separate
-five-second measurement without transcribing, run `wd calibrate-mic 5`.
+**Minimal** shows the microphone assessment. Select **Diagnostic** to see the signal-to-noise ratio (SNR), input level, peak, and estimated noise floor.
+For a separate five-second measurement without transcription, run `wd calibrate-mic 5`.
 
-`dBFS` = decibels relative to digital full scale: `0` is the maximum a sample
-can hold, more negative is quieter. There is no positive dBFS.
+`dBFS` means decibels relative to digital full scale. A quieter signal has a more negative level.
+After resampling, a floating-point peak can exceed full scale. The app treats this as a clipping risk.
 
 ## What each number means
 
@@ -44,9 +46,9 @@ The target is −20 dBFS by default. On a rejected recording no boost was applie
 
 ### `noise` — the noise floor (dBFS) — **lower (more negative) = better**
 
-The quiet frames *between* words (10th-percentile per-30 ms-frame RMS). This is
-a real property of your **mic + room** (fans, AC, electrical hiss). Clean setups
-sit around **−75 to −90 dBFS**; **above −60 dBFS** is a noisy mic/room.
+The app estimates the noise floor from the quietest part of the recording.
+It uses the 10th percentile of the RMS levels of 30 ms frames.
+Microphone gain, room noise, and pauses in speech all affect this value.
 
 ### `snr` — signal-to-noise ratio (dB) — **higher = better; the number that matters most**
 
@@ -71,9 +73,8 @@ recognition score. A uniform gain change does not improve it.
 
 ## Comparing two microphones
 
-Compare in this order: **SNR first** (gain-invariant), then **noise floor**
-(lower = cleaner), then how little **gain** is needed. Ignore `raw`/`peak` for
-the comparison — both inputs are normalised to −20 dBFS anyway.
+Use the same phrase, distance, and room for both microphones. Check for clipping first.
+Then compare SNR. A lower noise floor alone does not mean a cleaner recording if the speech level is also lower.
 
 Worked example:
 
@@ -83,9 +84,8 @@ Worked example:
 | noise | −84 dBFS | −78 dBFS |
 | gain | 15× | 9.3× |
 
-Both are excellent (SNR ~44–45 dB). The 1 dB SNR difference is within noise — a
-tie. Mic #1 wins on a **6 dB lower noise floor** (cleaner background); Mic #2
-only leads on `raw`/`gain`, which is normalised away. **→ pick Mic #1.**
+The SNR differs by only 1 dB. Mic #1 has a lower noise floor, but it also needs more gain.
+These readings alone do not establish which microphone captures clearer speech.
 
 ## Related tuning
 

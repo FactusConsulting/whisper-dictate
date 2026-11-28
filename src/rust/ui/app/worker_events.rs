@@ -125,6 +125,11 @@ impl WhisperDictateApp {
         let recovered_device_error =
             self.apply_worker_capture_health(event, is_device_unusable, is_audio_recovery);
         if let Some(state) = event.state.as_deref() {
+            // A very short recording can reach its limit before the session
+            // announces the open. That announcement must not reopen the meter.
+            if self.pipeline_stage == Some("recording_limit") && state == "recording" {
+                return;
+            }
             self.apply_worker_status_error(
                 event,
                 state,
@@ -276,6 +281,17 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn update_worker_audio(&mut self, event: &WorkerEvent) {
         if let Some(audio_device) = worker_event_string(&event.payload, "audio_device") {
             self.active_audio_device = audio_device;
+        }
+        if event.state.as_deref() == Some("recording_limit") {
+            self.pipeline_stage = Some("recording_limit");
+            self.pipeline_preview = None;
+            self.audio_capture_opening = false;
+            self.audio_capture_active = false;
+            self.clear_audio_meter_readings();
+            return;
+        }
+        if self.pipeline_stage == Some("recording_limit") {
+            return;
         }
         if let Some(level) = worker_event_f32(&event.payload, "level") {
             self.audio_meter_level = level.clamp(0.0, 1.0);

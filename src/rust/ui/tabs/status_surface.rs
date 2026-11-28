@@ -9,6 +9,7 @@ pub(in crate::ui) enum CompactStatus {
     Idle,
     Starting,
     Recording,
+    RecordingLimit,
     Transcribing,
     PostProcessing,
     Injecting,
@@ -21,6 +22,7 @@ impl CompactStatus {
             Self::Idle => UiTextKey::CompactIdle,
             Self::Starting => UiTextKey::CompactStarting,
             Self::Recording => UiTextKey::CompactRecording,
+            Self::RecordingLimit => UiTextKey::MicLimitReached,
             Self::Transcribing => UiTextKey::CompactTranscribing,
             Self::PostProcessing => UiTextKey::CompactPostProcessing,
             Self::Injecting => UiTextKey::CompactInjecting,
@@ -31,7 +33,9 @@ impl CompactStatus {
     fn color(self, palette: UiPalette) -> egui::Color32 {
         match self {
             Self::Idle => palette.text_muted,
-            Self::Starting | Self::Transcribing | Self::PostProcessing => palette.warn_text,
+            Self::Starting | Self::RecordingLimit | Self::Transcribing | Self::PostProcessing => {
+                palette.warn_text
+            }
             Self::Recording | Self::Error => palette.error_text,
             Self::Injecting => palette.accent_blue,
         }
@@ -46,6 +50,7 @@ pub(in crate::ui) fn compact_status_state(
 ) -> CompactStatus {
     match stage {
         Some("recording") => CompactStatus::Recording,
+        Some("recording_limit") => CompactStatus::RecordingLimit,
         Some("transcribing") => CompactStatus::Transcribing,
         Some("post-processing") => CompactStatus::PostProcessing,
         Some("injecting") => CompactStatus::Injecting,

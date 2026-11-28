@@ -237,7 +237,7 @@ fn run(args: DictateRunArgs) -> Result<()> {
     // The sink/audio/hotkey components now own every live sender. Keeping the
     // construction root here would make `Disconnected` unreachable after all
     // components stop, leaving this foreground loop polling forever.
-    release_root_sender(tx);
+    drop(tx);
 
     // 4. Install the Ctrl-C handler. `ctrlc::set_handler` is process-wide
     //    and one-shot: a second install returns an error. In practice
@@ -347,14 +347,6 @@ fn parse_truthy(value: &str) -> bool {
         value.trim().to_ascii_lowercase().as_str(),
         "true" | "1" | "yes" | "on"
     )
-}
-
-#[cfg_attr(
-    not(all(feature = "rust-hotkeys", feature = "rust-injection")),
-    allow(dead_code)
-)]
-fn release_root_sender<T>(sender: std::sync::mpsc::Sender<T>) {
-    drop(sender);
 }
 
 // -----------------------------------------------------------------------------

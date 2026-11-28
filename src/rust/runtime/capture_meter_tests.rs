@@ -1,10 +1,11 @@
 //! Meter regressions driven by a synthetic capture stream, without audio hardware.
 
+use std::cell::Cell;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::super::AUDIO_METER_INTERVAL;
+use super::super::{forward_with_meter, Slot};
 use super::{setup, wait_until, FakeFailure, RecordingCapture};
 use crate::audio::{PipelineEvent, FRAME_SIZE};
 use crate::runtime::RuntimeEvent;
@@ -47,25 +48,67 @@ fn recording_meters_unnormalized_frames_after_fallback() {
     assert!((reading.payload["raw_dbfs"].as_f64().unwrap() + 36.99).abs() < 0.01);
     assert!((reading.payload["level"].as_f64().unwrap() - 0.3835).abs() < 0.001);
 
-    // The deadline is set before forwarding the first frame. Wait for that
-    // frame's delivery attempt before starting the interval for the next one.
-    wait_until("first metered frame is forwarded", || {
-        frames.attempts() == 1
+    lifecycle.close_for_recording();
+    assert_eq!(frames.frames(), [pcm]);
+}
+
+#[test]
+fn meter_deadline_throttles_readings_without_dropping_pcm() {
+    let (_, frames, lifecycle, rig) = setup("");
+    let slot = Mutex::new(Slot {
+        stream: Some(()),
+        claimed: true,
+        stopped: false,
     });
-    thread::sleep(AUDIO_METER_INTERVAL);
-    assert!(opener.feed(PipelineEvent::Frame(vec![0.0; FRAME_SIZE])));
-    let event = rig.rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let RuntimeEvent::Worker(silence) = event else {
-        panic!("expected meter reading for silence, got {event:?}");
+    let start = Instant::now();
+    let now = Cell::new(start);
+    let pcm = [vec![0.5], vec![0.75], vec![-0.25], vec![1.0], vec![0.0]];
+    let mut arrivals = [0, 79, 80, 159, 160].into_iter().zip(&pcm);
+    forward_with_meter(
+        || {
+            let (ms, frame) = arrivals.next()?;
+            now.set(start + Duration::from_millis(ms));
+            Some(PipelineEvent::Frame(frame.clone()))
+        },
+        frames.as_ref(),
+        &slot,
+        &lifecycle.reporter,
+        || now.get(),
+        &mut || panic!("unexpected recording limit"),
+    );
+    assert_eq!(frames.frames(), pcm);
+    let events = rig.drain();
+    let [RuntimeEvent::Worker(first), RuntimeEvent::Worker(second), RuntimeEvent::Worker(silence)] =
+        events.as_slice()
+    else {
+        panic!("expected only the readings at 0, 80 and 160 ms: {events:?}");
     };
+    assert_eq!(first.payload["peak"], 0.5);
+    assert_eq!(second.payload["peak"], 0.25);
     assert_eq!(silence.event, "audio");
     assert_eq!(silence.payload["active"], true, "silence is not a close");
     assert_eq!(silence.payload["level"], 0.0);
     assert_eq!(silence.payload["raw_dbfs"], -120.0);
     assert_eq!(silence.payload["peak"], 0.0);
+}
 
-    lifecycle.close_for_recording();
-    assert_eq!(frames.frames(), [pcm, vec![0.0; FRAME_SIZE]]);
+#[test]
+fn fresh_successful_opens_label_the_recording_and_its_first_meter_reading() {
+    for (configured, expected) in [("USB mic", "USB mic"), ("", "System default")] {
+        let (opener, _, lifecycle, rig) = setup(configured);
+        rig.effective_device.write().unwrap().clear();
+        let lifecycle = lifecycle.with_slow_open_warning(Duration::MAX);
+        assert!(lifecycle.open_for_recording());
+        assert_eq!(rig.effective_device(), expected);
+        assert!(opener.feed(PipelineEvent::Frame(vec![0.5])));
+        let event = rig.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let RuntimeEvent::Worker(reading) = event else {
+            panic!("expected a meter reading, got {event:?}");
+        };
+        assert_eq!(reading.event, "audio");
+        assert_eq!(reading.payload["audio_device"], expected);
+        lifecycle.close_for_recording();
+    }
 }
 
 #[test]

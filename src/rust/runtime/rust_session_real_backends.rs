@@ -387,7 +387,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
         let dictionary_settings =
             crate::dictionary::RuntimeDictionarySettings::from_app_settings(settings);
         let transcription_guards =
-            crate::dictate::backends::hallucination::TranscriptionGuards::from_lookup(&lookup);
+            crate::dictate::backends::hallucination::TranscriptionGuards::from_lookup(lookup);
         // Transcribe seam: `openai` selects the cloud
         // `/audio/transcriptions` endpoint (openai OR Groq, by base URL) and
         // needs NO local model -- `ProductionTranscribeBackend::select`
@@ -464,7 +464,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
                     .eq_ignore_ascii_case(STT_BACKEND_CLOUD),
                 || {
                     let config =
-                        CloudTranscribeConfig::from_env_with_provider(&lookup, &stt_provider);
+                        CloudTranscribeConfig::from_env_with_provider(lookup, &stt_provider);
                     cloud_backend_local_only_checked_with_provider(
                         settings.local_only,
                         config,
@@ -504,7 +504,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
                         gpu_policy,
                         no_timestamps,
                     );
-                    let config = whisper_backend_config_with(&lookup);
+                    let config = whisper_backend_config_with(lookup);
                     Ok(WhisperLocalTranscribeBackend::new(model, config)
                         .with_reloading_prompt_settings(dictionary_settings.clone())
                         .with_transcription_guards(transcription_guards))
@@ -583,7 +583,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
         // without having to correlate a `[runtime] Phase B ...` line
         // against a supervisor starting line and guess.
         // The constructed backend supplies its provider/accelerator verdict.
-        let session_config = session_config_with(&lookup);
+        let session_config = session_config_with(lookup);
         if matches!(transcribe, ProductionTranscribeBackend::Local(_)) {
             // The Vulkan policy applies only to whisper.cpp.
             //
@@ -657,7 +657,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
         // zero per-utterance cost.
         dictate = dictate.with_post_process(Box::new(
             crate::postprocess::SessionPostProcess::from_settings(
-                crate::postprocess::settings_from_env_with(&lookup),
+                crate::postprocess::settings_from_env_with(lookup),
             ),
         ));
         let session: Arc<Mutex<RealSession>> = Arc::new(Mutex::new(dictate));

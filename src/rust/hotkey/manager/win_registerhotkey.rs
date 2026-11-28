@@ -83,24 +83,8 @@ use modifiers::required_modifiers_down;
 pub(crate) use registration::{plan_register, RegisterPlan};
 pub(crate) use state::{advance_state, LoopEmit, LoopState, LoopStimulus};
 
-// ---------------------------------------------------------------------------
-// Raw Win32 FFI. Declared inline (not via the `windows` crate) so this driver
-// pulls in ZERO new cargo deps — the surface area is tiny (5 functions +
-// MSG struct + constants) and the FFI signatures are stable Win32 API.
-// ---------------------------------------------------------------------------
-
-#[allow(non_camel_case_types)]
-type HWND = *mut core::ffi::c_void;
-#[allow(non_camel_case_types)]
-type BOOL = i32;
-#[allow(non_camel_case_types)]
-type LPARAM = isize;
-#[allow(non_camel_case_types)]
-type WPARAM = usize;
-#[allow(non_camel_case_types)]
-type DWORD = u32;
-#[allow(non_camel_case_types)]
-type UINT = u32;
+use windows_sys::core::BOOL;
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
 
 #[repr(C)]
 struct Point {
@@ -111,19 +95,19 @@ struct Point {
 #[repr(C)]
 struct Msg {
     _hwnd: HWND,
-    message: UINT,
+    message: u32,
     w_param: WPARAM,
     _l_param: LPARAM,
-    _time: DWORD,
+    _time: u32,
     _pt: Point,
-    _l_private: DWORD,
+    _l_private: u32,
 }
 
 // WM_HOTKEY: delivered to the registering thread when the chord fires.
-const WM_HOTKEY: UINT = 0x0312;
+const WM_HOTKEY: u32 = 0x0312;
 // WM_QUIT: end the msg loop on shutdown.
-const WM_QUIT: UINT = 0x0012;
-const PM_REMOVE: UINT = 0x0001;
+const WM_QUIT: u32 = 0x0012;
+const PM_REMOVE: u32 = 0x0001;
 
 // RegisterHotKey modifier flags.
 pub(crate) const MOD_ALT: u32 = 0x0001;
@@ -137,17 +121,16 @@ const MOD_NOREPEAT: u32 = 0x4000;
 
 #[link(name = "user32")]
 extern "system" {
-    fn RegisterHotKey(hWnd: HWND, id: i32, fsModifiers: UINT, vk: UINT) -> BOOL;
+    fn RegisterHotKey(hWnd: HWND, id: i32, fsModifiers: u32, vk: u32) -> BOOL;
     fn UnregisterHotKey(hWnd: HWND, id: i32) -> BOOL;
     fn PeekMessageW(
         lpMsg: *mut Msg,
         hWnd: HWND,
-        wMsgFilterMin: UINT,
-        wMsgFilterMax: UINT,
-        wRemoveMsg: UINT,
+        wMsgFilterMin: u32,
+        wMsgFilterMax: u32,
+        wRemoveMsg: u32,
     ) -> BOOL;
     fn GetAsyncKeyState(vKey: i32) -> i16;
-    fn GetLastError() -> DWORD;
 }
 
 /// Poll interval for detecting hotkey RELEASE via `GetAsyncKeyState`.

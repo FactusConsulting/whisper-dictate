@@ -61,7 +61,7 @@ use crate::dictate::backends::cloud_transcribe::{
     cloud_backend_local_only_checked_with_provider, CloudTranscribeConfig, STT_MODEL_ENV,
 };
 use crate::dictate::backends::CloudTranscribeBackend;
-use crate::dictate::{TranscribeBackend, TranscribeResult};
+use crate::dictate::{TranscribeBackend, TranscribeError, TranscribeResult};
 use crate::dictionary::SessionDictionary;
 use crate::postprocess::{postprocess_text, settings_from_env_with, PostprocessSettings};
 
@@ -312,7 +312,11 @@ pub fn run_with_writer(
 /// the hot session path — this runner is CLI-only, not the live dictation
 /// loop, so an extra indirect call per corpus item is irrelevant.
 trait AnyTranscribeBackend {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, String>;
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError>;
     /// Apply this item's language hint before the next `transcribe` call. A
     /// bench corpus can mix languages (Danish + English fixtures in the same
     /// run); without this override the backend would be built once with the
@@ -325,10 +329,12 @@ trait AnyTranscribeBackend {
 
 struct CloudDyn(CloudTranscribeBackend);
 impl AnyTranscribeBackend for CloudDyn {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, String> {
-        self.0
-            .transcribe(pcm, sample_rate)
-            .map_err(|e| format!("{e:?}"))
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError> {
+        self.0.transcribe(pcm, sample_rate)
     }
     fn apply_item_language(&self, language: Option<&str>) {
         apply_language_via_profile(&self.0, language);
@@ -339,10 +345,12 @@ impl AnyTranscribeBackend for CloudDyn {
 struct NemotronDyn(crate::dictate::backends::NemotronLocalTranscribeBackend);
 #[cfg(feature = "nemotron-local")]
 impl AnyTranscribeBackend for NemotronDyn {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, String> {
-        self.0
-            .transcribe(pcm, sample_rate)
-            .map_err(|error| format!("{error:?}"))
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError> {
+        self.0.transcribe(pcm, sample_rate)
     }
 
     fn apply_item_language(&self, language: Option<&str>) {
@@ -354,10 +362,12 @@ impl AnyTranscribeBackend for NemotronDyn {
 struct LocalDyn(crate::dictate::backends::WhisperLocalTranscribeBackend);
 #[cfg(feature = "whisper-rs-local")]
 impl AnyTranscribeBackend for LocalDyn {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, String> {
-        self.0
-            .transcribe(pcm, sample_rate)
-            .map_err(|e| format!("{e:?}"))
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError> {
+        self.0.transcribe(pcm, sample_rate)
     }
     fn apply_item_language(&self, language: Option<&str>) {
         apply_language_via_profile(&self.0, language);
@@ -786,7 +796,11 @@ impl FixedTextBackend {
 
 #[cfg(test)]
 impl AnyTranscribeBackend for FixedTextBackend {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, String> {
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError> {
         let duration_s = pcm.len() as f64 / f64::from(sample_rate.max(1));
         Ok(TranscribeResult {
             text: self.text.clone(),

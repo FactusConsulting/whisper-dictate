@@ -228,9 +228,11 @@ mod win32 {
             if unsafe { EmptyClipboard() } == 0 {
                 return false;
             }
-            formats
-                .iter()
-                .fold(true, |all_set, saved| set_format(saved) && all_set)
+            let mut all_set = true;
+            for saved in formats {
+                all_set &= set_format(saved);
+            }
+            all_set
         };
         drop(owner);
         all_set

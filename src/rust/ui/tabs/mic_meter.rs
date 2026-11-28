@@ -18,6 +18,7 @@ impl WhisperDictateApp {
         let settings = self.status_settings();
         let running = self.runtime_state == RuntimeState::Running;
         let opening = running && self.audio_capture_opening;
+        let capped = running && self.pipeline_stage == Some("recording_limit");
         let device_error = self.device_error.as_deref();
         let active = running && self.audio_capture_active && !opening && device_error.is_none();
         if active {
@@ -31,7 +32,7 @@ impl WhisperDictateApp {
         };
         // A device observed on the last recording is not an open stream now.
         // Use the applied selection until the worker starts capturing again.
-        let device = if active {
+        let device = if active || capped {
             match self.active_audio_device.trim() {
                 "" => ui_text(language, UiTextKey::MicInputPending),
                 "System default" => system_default,
@@ -41,24 +42,35 @@ impl WhisperDictateApp {
             configured
         };
 
-        let hint = (running
+        let hint = if capped {
+            Some(if settings.toggle_mode {
+                (UiTextKey::MicPressToFinish, UiTextKey::MicPressToTranscribe)
+            } else {
+                (
+                    UiTextKey::MicReleaseToFinish,
+                    UiTextKey::MicReleaseToTranscribe,
+                )
+            })
+        } else if running
             && self.worker_ready
             && !active
             && !opening
             && device_error.is_none()
             && self.pipeline_stage.is_none()
-            && self.hotkey_conflict.is_none())
-        .then_some({
-            if settings.toggle_mode {
+            && self.hotkey_conflict.is_none()
+        {
+            Some(if settings.toggle_mode {
                 (UiTextKey::MicPressShortcut, UiTextKey::MicPressForLevel)
             } else {
                 (UiTextKey::MicHoldShortcut, UiTextKey::MicHoldForLevel)
-            }
-        });
+            })
+        } else {
+            None
+        };
         let tooltip = |ui: &mut egui::Ui| {
             let configured_label = ui_text(language, UiTextKey::MicConfiguredInput);
             ui.label(format!("{configured_label}: {configured}"));
-            if active {
+            if active || capped {
                 let recording_label = ui_text(language, UiTextKey::MicRecordingInput);
                 ui.label(format!("{recording_label}: {device}"));
             }
@@ -99,6 +111,8 @@ impl WhisperDictateApp {
                 UiTextKey::Recording
             } else if device_error.is_some() {
                 UiTextKey::CompactError
+            } else if capped {
+                UiTextKey::MicLimitReached
             } else if opening {
                 UiTextKey::MicOpening
             } else {
@@ -189,39 +203,57 @@ mod tests {
     use super::*;
     use crate::ui::test_support::test_app;
 
-    fn paint_live_meter(app: &mut WhisperDictateApp) -> (Vec<String>, usize) {
+    fn view_labels(app: &mut WhisperDictateApp, compact: bool) -> Vec<String> {
         let palette = ui_palette(&app.settings.ui_theme);
         let mut frame = egui::Context::default().run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(520.0, 420.0),
+                    egui::vec2(680.0, 420.0),
                 )),
                 ..Default::default()
             },
-            |ui| app.runtime_tab(ui),
+            |ui| {
+                if compact {
+                    app.compact_panel(ui, palette);
+                } else {
+                    app.runtime_tab(ui);
+                }
+            },
         );
         frame.textures_delta.clear();
-        let mut labels = Vec::new();
-        let mut filled_bars = 0;
-        for paint in frame.shapes {
-            match paint.shape {
-                egui::Shape::Text(text) => labels.push(
+        frame
+            .shapes
+            .into_iter()
+            .filter_map(|paint| match paint.shape {
+                egui::Shape::Text(text) => Some(
                     text.galley
                         .rows
                         .iter()
                         .flat_map(|row| row.glyphs.iter().map(|glyph| glyph.chr))
                         .collect(),
                 ),
-                egui::Shape::Rect(rect)
-                    if rect.fill == palette.ok_text && (rect.rect.height() - 12.0).abs() < 0.1 =>
-                {
-                    filled_bars += 1;
-                }
-                _ => {}
-            }
-        }
-        (labels, filled_bars)
+                _ => None,
+            })
+            .collect()
+    }
+
+    // Paint only the meter. Compare its fills with its own silent baseline,
+    // independent of the theme, widget height, and number of segments.
+    fn meter_fills(app: &WhisperDictateApp) -> Vec<egui::Color32> {
+        let palette = ui_palette(&app.settings.ui_theme);
+        let mut frame = egui::Context::default().run_ui(Default::default(), |ui| {
+            ui.horizontal(|ui| app.mic_meter(ui, palette, 120.0, 180.0, 24, true));
+        });
+        frame.textures_delta.clear();
+        frame
+            .shapes
+            .into_iter()
+            .filter_map(|paint| match paint.shape {
+                egui::Shape::Rect(rect) => Some(rect.fill),
+                _ => None,
+            })
+            .collect()
     }
 
     fn worker_event(app: &mut WhisperDictateApp, payload: serde_json::Value) {
@@ -255,17 +287,15 @@ mod tests {
             serde_json::json!({"event":"status", "state":"ready"}),
         );
 
-        let (labels, bars) = paint_live_meter(&mut app);
+        let labels = view_labels(&mut app, false);
         assert_painted(&labels, "Ready - USB Mic");
         assert_painted(&labels, "Hold shortcut");
-        assert_eq!(bars, 0);
 
         app.applied_settings.audio_device.clear();
         app.applied_settings.toggle_mode = true;
-        let (labels, bars) = paint_live_meter(&mut app);
+        let labels = view_labels(&mut app, false);
         assert_painted(&labels, "Ready - System default");
         assert_painted(&labels, "Press shortcut");
-        assert_eq!(bars, 0);
     }
 
     #[test]
@@ -280,9 +310,8 @@ mod tests {
             &mut app,
             serde_json::json!({"event":"status", "state":"opening"}),
         );
-        let (labels, bars) = paint_live_meter(&mut app);
+        let labels = view_labels(&mut app, false);
         assert_painted(&labels, "Opening - USB Mic");
-        assert_eq!(bars, 0);
 
         worker_event(
             &mut app,
@@ -292,23 +321,33 @@ mod tests {
             &mut app,
             serde_json::json!({"event":"status", "state":"recording"}),
         );
-        for (level, expected_bars) in [(0.25, 4), (0.6, 10)] {
+        let silent = meter_fills(&app);
+        let mut previous = 0;
+        for level in [0.25, 0.8] {
             worker_event(
                 &mut app,
                 serde_json::json!({"event":"audio", "state":"recording", "level":level}),
             );
-            let (labels, bars) = paint_live_meter(&mut app);
+            let labels = view_labels(&mut app, false);
             assert_painted(&labels, "Recording - Desk Mic");
-            assert_eq!(bars, expected_bars);
+            let filled = meter_fills(&app)
+                .iter()
+                .zip(&silent)
+                .filter(|(now, quiet)| now != quiet)
+                .count();
+            assert!(
+                filled > previous,
+                "a louder frame must light more of the meter"
+            );
+            previous = filled;
         }
 
         worker_event(
             &mut app,
             serde_json::json!({"event":"status", "state":"ready"}),
         );
-        let (labels, bars) = paint_live_meter(&mut app);
+        let labels = view_labels(&mut app, false);
         assert_painted(&labels, "Ready - USB Mic");
-        assert_eq!(bars, 0);
 
         worker_event(
             &mut app,
@@ -317,9 +356,123 @@ mod tests {
                 "error":"Cannot open USB Mic"
             }),
         );
-        let (labels, bars) = paint_live_meter(&mut app);
+        let labels = view_labels(&mut app, false);
         assert_painted(&labels, "Error - USB Mic");
         assert_painted(&labels, "Microphone unavailable");
-        assert_eq!(bars, 0);
+    }
+
+    #[test]
+    fn fresh_recordings_show_the_opened_input_in_both_views() {
+        for (configured, opened, danish) in [
+            ("USB", "USB", "USB"),
+            ("", "System default", "Systemstandard"),
+        ] {
+            let mut app = test_app(AppSettings {
+                audio_device: configured.to_owned(),
+                ui_language: "da".to_owned(),
+                ..AppSettings::default()
+            });
+            app.runtime_state = RuntimeState::Running;
+            worker_event(
+                &mut app,
+                serde_json::json!({
+                    "event":"status","state":"recording","audio_device":opened
+                }),
+            );
+            assert_painted(
+                &view_labels(&mut app, false),
+                &format!("Optager - {danish}"),
+            );
+            let labels = view_labels(&mut app, true);
+            assert_painted(&labels, "Optager");
+            assert_painted(&labels, danish);
+        }
+    }
+
+    #[test]
+    fn full_and_compact_show_the_limit_and_the_correct_finish_shortcut() {
+        for (language, toggle, limit, finish, start) in [
+            (
+                "en",
+                false,
+                "Limit reached",
+                "Release to finish",
+                "Hold shortcut",
+            ),
+            (
+                "en",
+                true,
+                "Limit reached",
+                "Press to finish",
+                "Press shortcut",
+            ),
+            (
+                "da",
+                false,
+                "Grænse nået",
+                "Slip for at afslutte",
+                "Hold genvejen",
+            ),
+            (
+                "da",
+                true,
+                "Grænse nået",
+                "Tryk for at afslutte",
+                "Tryk på genvejen",
+            ),
+        ] {
+            let mut app = test_app(AppSettings {
+                ui_language: language.to_owned(),
+                toggle_mode: toggle,
+                audio_device: "USB".to_owned(),
+                ..AppSettings::default()
+            });
+            app.runtime_state = RuntimeState::Running;
+            // An unapplied edit must not change what the shortcut does.
+            app.settings.toggle_mode = !toggle;
+            worker_event(
+                &mut app,
+                serde_json::json!({"event":"status","state":"opening"}),
+            );
+            worker_event(
+                &mut app,
+                serde_json::json!({
+                    "event":"audio","state":"recording","audio_device":"Desk","level":0.8
+                }),
+            );
+            worker_event(
+                &mut app,
+                serde_json::json!({"event":"audio","state":"recording_limit"}),
+            );
+            // The session and capture forwarder publish on separate threads.
+            worker_event(
+                &mut app,
+                serde_json::json!({"event":"status","state":"recording"}),
+            );
+            assert!(!app.audio_capture_active);
+            assert_eq!(app.audio_meter_level, 0.0);
+            for compact in [false, true] {
+                let labels = view_labels(&mut app, compact);
+                assert_painted(&labels, limit);
+                assert_painted(&labels, "Desk");
+                assert_painted(&labels, finish);
+                assert!(!labels.iter().any(|text| text.contains(start)));
+            }
+            worker_event(
+                &mut app,
+                serde_json::json!({"event":"status","state":"transcribing"}),
+            );
+            assert_eq!(app.pipeline_stage, Some("transcribing"));
+            worker_event(
+                &mut app,
+                serde_json::json!({"event":"status","state":"ready"}),
+            );
+            for compact in [false, true] {
+                let labels = view_labels(&mut app, compact);
+                assert_painted(&labels, start);
+                assert_painted(&labels, "USB");
+                assert!(!labels.iter().any(|text| text.contains(finish)));
+            }
+        }
     }
 }

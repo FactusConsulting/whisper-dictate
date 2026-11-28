@@ -157,8 +157,8 @@ $legs = @(
         Argv = @('cargo', 'fmt', '--manifest-path', 'src/rust/Cargo.toml', '--all', '--', '--check')
     },
     @{
-        Name = 'cargo clippy (ui-egui-glow)'
-        Argv = @('cargo', 'clippy') + $CargoArgs + @('--all-targets', '--features', 'ui-egui-glow', '--', '-D', 'warnings')
+        Name = 'cargo clippy --no-default-features --features shipping'
+        Argv = @('cargo', 'clippy') + $ShippingCargoArgs + @('--all-targets', '--', '-D', 'warnings')
     },
     @{
         Name = 'cargo nextest run --no-default-features --features shipping'

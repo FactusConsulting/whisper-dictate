@@ -156,10 +156,12 @@ fn queued_paste_wakes_ui_after_reporting_success_or_failure() {
     queue_with_injector(
         tx.clone(),
         Arc::clone(&busy),
-        path,
-        "auto".to_owned(),
-        None,
-        None,
+        PasteRequest {
+            history_path: path,
+            captured_mode: "auto".to_owned(),
+            cancellation: None,
+            target: None,
+        },
         Some(notifier.clone()),
         RecordingInjector::default(),
     );
@@ -172,10 +174,12 @@ fn queued_paste_wakes_ui_after_reporting_success_or_failure() {
     queue_with_injector(
         tx,
         Arc::clone(&busy),
-        dir.path().join("missing.jsonl"),
-        "auto".to_owned(),
-        None,
-        None,
+        PasteRequest {
+            history_path: dir.path().join("missing.jsonl"),
+            captured_mode: "auto".to_owned(),
+            cancellation: None,
+            target: None,
+        },
         Some(notifier),
         RecordingInjector::default(),
     );
@@ -273,10 +277,12 @@ fn queued_paste_forwards_the_runtime_lifecycle_flag_to_the_injector() {
     queue_with_injector(
         tx,
         Arc::clone(&busy),
-        path,
-        "auto".to_owned(),
-        Some(Arc::new(AtomicBool::new(true))),
-        None,
+        PasteRequest {
+            history_path: path,
+            captured_mode: "auto".to_owned(),
+            cancellation: Some(Arc::new(AtomicBool::new(true))),
+            target: None,
+        },
         None,
         FlagInjector {
             saw_flag: Arc::clone(&saw_flag),

@@ -18,21 +18,21 @@ pub(super) fn nonzero_or_eps(value: f64) -> f64 {
     }
 }
 
-/// numpy.percentile(values, p) with the default (`"linear"`) interpolation
-/// method. The percentile-noise-floor math relies on the exact interp
-/// behaviour (10th + 90th of small frame counts land between bins), so
-/// re-implementing it cheaply here avoids a numpy dep just to match it.
-///
-/// `values` is mutated in-place (sorted ascending) — callers that need to
-/// preserve order should clone first. `percentile` is in 0..=100 and is
-/// clamped to that range; an empty slice returns `0.0` to mirror numpy's
-/// "all-nan" handling on an empty input (the caller's downstream `or 1e-9`
-/// guard then takes over).
+/// Sort the values in place and return the requested percentile.
 pub(super) fn percentile(values: &mut [f64], percentile: f64) -> f64 {
+    percentiles(values, [percentile])[0]
+}
+
+/// Sort once, then interpolate each percentile as in NumPy's linear method.
+pub(super) fn percentiles<const N: usize>(values: &mut [f64], ranks: [f64; N]) -> [f64; N] {
+    values.sort_unstable_by(f64::total_cmp);
+    ranks.map(|rank| sorted_percentile(values, rank))
+}
+
+fn sorted_percentile(values: &[f64], percentile: f64) -> f64 {
     if values.is_empty() {
         return 0.0;
     }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = values.len();
     let p = percentile.clamp(0.0, 100.0);
     let pos = p / 100.0 * (n as f64 - 1.0);

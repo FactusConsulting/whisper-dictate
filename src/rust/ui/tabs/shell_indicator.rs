@@ -45,6 +45,9 @@ pub(in crate::ui) fn recording_indicator_style(
 ) -> (UiTextKey, RecordingIndicatorColor) {
     match runtime {
         RuntimeState::Stopped => (UiTextKey::Stopped, RecordingIndicatorColor::Muted),
+        _ if pipeline_stage == Some("recording_limit") => {
+            (UiTextKey::MicLimitReached, RecordingIndicatorColor::Warn)
+        }
         RuntimeState::Running | RuntimeState::Starting if pipeline_stage == Some("recording") => {
             (UiTextKey::Recording, RecordingIndicatorColor::Error)
         }

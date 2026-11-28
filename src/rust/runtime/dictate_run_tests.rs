@@ -80,26 +80,6 @@ fn effective_json_events_honors_cli_config_and_environment() {
 }
 
 #[test]
-fn releasing_root_sender_allows_component_teardown_to_disconnect() {
-    use std::sync::mpsc::{self, RecvTimeoutError};
-    use std::time::Duration;
-
-    let (root, rx) = mpsc::channel::<()>();
-    let component = root.clone();
-    release_root_sender(root);
-    assert_eq!(
-        rx.recv_timeout(Duration::ZERO),
-        Err(RecvTimeoutError::Timeout),
-        "a live component sender must keep the channel connected"
-    );
-    drop(component);
-    assert_eq!(
-        rx.recv_timeout(Duration::ZERO),
-        Err(RecvTimeoutError::Disconnected),
-        "dropping the final component must wake the foreground loop"
-    );
-}
-#[test]
 fn features_available_matches_cfg() {
     // Pin the gate so a refactor of `cfg!` at the call site is caught.
     assert_eq!(

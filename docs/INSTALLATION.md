@@ -11,10 +11,9 @@ Download the `.exe` installer from the
 
 - `whisper-dictate-windows-setup-<version>.exe`
 
-It installs to `%LOCALAPPDATA%\Programs\WhisperDictate`, adds the app to your
-user PATH, and creates Start-menu/desktop shortcuts. The shortcut opens the
-Rust UI, which starts and stops dictation, edits settings, shows logs, and
-restarts the native runtime when needed.
+By default, the installer uses `%LOCALAPPDATA%\Programs\WhisperDictate`. It adds the installation folder to your user PATH.
+Use the Start menu or desktop shortcut to open the app.
+Use its controls to start, stop, or restart dictation.
 
 Select a local Whisper model in **Settings > Speech recognition**, then download
 it from the model section before starting dictation. An existing model file set
@@ -70,23 +69,18 @@ winget settings --enable LocalManifestFiles
 winget install --manifest .\winget
 ```
 
-Download and extract the winget asset first, then point winget at the extracted
-folder. The installer is unsigned, so SmartScreen may require **More info ->
-Run anyway**.
+Extract the winget archive before running these commands. Use the path to the extracted manifests after `--manifest`.
+The installer is unsigned. If SmartScreen warns you, [verify the download](#verify-windows-downloads) before you continue.
 
 ### Portable Zip
 
-Download the Windows zip from GitHub Releases, unzip it, then run:
+Extract the Windows ZIP from the release page. Open PowerShell in the extracted `whisper-dictate` folder and run:
 
 ```powershell
-wd-gui.exe
+.\wd-gui.exe
 ```
 
-`wd.exe` is the console CLI (every verb prints normally to
-PowerShell). `wd-gui.exe` is the sibling tray/settings binary —
-launch this one to start the UI without leaving a console window open
-underneath it. The Inno installer's Start-menu / desktop shortcuts point at
-`-gui.exe` for the same reason.
+Use `wd-gui.exe` for the desktop app. Use `wd.exe` for terminal commands.
 
 The `.exe` installer is still the recommended Windows path.
 
@@ -135,14 +129,25 @@ brew install whisper-dictate
 wd setup-ubuntu
 ```
 
-`setup-ubuntu` installs the Wayland input pieces, creates a GNOME
-**Whisper Dictate** launcher, adds login autostart, and opens the Rust UI. Log
-out and back in if the setup command adds you to the `input` group.
+`wd setup-ubuntu` installs the Wayland input tools, creates a GNOME launcher, enables login autostart, and opens the app.
+If setup adds you to the `input` group, log out and log in again.
 
-Then press **Start** in the Dictation tab. Hold **right Shift + right Ctrl**,
-speak, release.
+The Homebrew package cannot run local Whisper because it lacks Vulkan support for Whisper.
+Before you click **Start**, [choose a supported speech backend](STT_BACKENDS.md#when-local-transcription-is-unavailable).
+Hold your configured shortcut while speaking. Release it to insert the transcript.
 
-Terminal start:
+### Update an existing Homebrew installation
+
+Close Whisper Dictate. Run these commands in a terminal:
+
+```bash
+brew update && brew upgrade factusconsulting/tap/whisper-dictate
+wd --version
+```
+
+Check the version against the release you want. Run `wd ui` to open the updated app.
+
+### Start dictation from a terminal
 
 ```bash
 wd run --key shift_r+ctrl_r --lang da
@@ -156,10 +161,10 @@ wd doctor
 
 ## Linux X11
 
-From a release zip:
+For a release ZIP, replace `X.Y.Z` with the release version:
 
 ```bash
-unzip whisper-dictate-linux-<version>.zip
+unzip whisper-dictate-linux-X.Y.Z.zip
 cd whisper-dictate
 ./wd ui
 ```
@@ -173,10 +178,8 @@ scripts/linux/install-rust-ui.sh
 wd ui
 ```
 
-The source installer builds the complete native dictation route, including
-global hotkeys, audio capture, injection, and local whisper.cpp. It checks the
-required compiler, development libraries, and the X11 `xdotool` foreground-
-window helper before building, and prints the missing prerequisites.
+The source installer checks for the required compiler, development libraries, and the X11 `xdotool` helper.
+It builds the same `shipping` profile as the Linux release. Neither build can transcribe with local Whisper.
 
 The installer creates the `wd` launch wrapper at `~/.local/bin/wd`, places the
 Rust binary at `~/.local/lib/whisper-dictate/wd-app`, and adds a desktop entry.

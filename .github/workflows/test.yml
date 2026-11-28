@@ -232,6 +232,9 @@ jobs:
         run: |
           cargo test --manifest-path src/rust/Cargo.toml --locked -p whisper-dictate-app --test repository_policy
           cargo test --manifest-path src/rust/Cargo.toml --locked -p whisper-dictate-app --doc
+      - name: Check the Linux installation documentation without the shipping suite
+        if: env.RUN_UNIT == 'true' && needs.changes.outputs.rust != 'true'
+        run: cargo test --manifest-path src/rust/Cargo.toml --locked -p whisper-dictate-app --test linux_install_docs
 
   lint-workflows:
     # Needs a Docker daemon, so it runs on the dind scale set. That set is
@@ -364,7 +367,7 @@ jobs:
         os: [ubuntu-latest, windows-2025]
         profile:
           - id: shipping
-          - id: clippy-glow
+          - id: clippy-shipping
           - id: features
         exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"profile":{"id":"features"}}]') }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'arc-runner-public' || matrix.os }}
@@ -375,6 +378,10 @@ jobs:
       # of wall-clock on Windows). Non-PR events run unless the change is a
       # release-version-only bump.
       RUN_RUST: ${{ needs.changes.result == 'success' && needs.changes.outputs.rust == 'true' }}
+      # Keep the SDK pin in sync with windows-installer-build.yml.
+      VULKAN_SDK_VERSION: 1.4.357.0
+      VULKAN_SDK_SHA256: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+      VULKAN_SDK_MIRROR_URL: https://github.com/${{ github.repository }}/releases/download/toolchain-vulkan-sdk-1.4.357.0/vulkansdk-windows-X64-1.4.357.0.exe
     steps:
       - name: Fail matrix leg if change detection broke
         if: needs.changes.result != 'success'
@@ -417,10 +424,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8
         if: env.RUN_RUST == 'true'
         with:
-          # Every leg installs clippy and llvm-tools; only the clippy-role
-          # cell runs clippy and only the Linux shipping cell measures
-          # coverage. The extra components cost a few seconds and keep
-          # the toolchain-component policy check happy.
+          # The Linux shipping suite also needs llvm-tools for coverage.
           components: clippy, llvm-tools-preview
       - name: Install cargo-nextest
         if: env.RUN_RUST == 'true' && (matrix.profile.id == 'shipping' || matrix.profile.id == 'features')
@@ -435,30 +439,44 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: env.RUN_RUST == 'true'
         with:
-          # Per-profile key: parallel cells all try to save under the
-          # same key otherwise, but actions/cache is immutable-key —
-          # only the first upload wins. Every cell then restores THAT
-          # winning cell's target/, not its own, so its cargo re-does
-          # feature-specific compilation on every warm run. Per-profile
-          # keys give each cell a 100% cache hit for
-          # its exact feature-set.
-          workspaces: "src/rust -> ../target"
-          key: ${{ matrix.profile.id }}
+          # Each feature profile writes different native artifacts.
+          workspaces: "src/rust -> ../../target"
+          cache-directories: ${{ runner.os == 'Windows' && matrix.profile.id == 'clippy-shipping' && 'D:\t\debug' || '' }}
+          key: ${{ runner.os == 'Windows' && matrix.profile.id == 'clippy-shipping' && format('clippy-shipping-sdk-{0}', env.VULKAN_SDK_VERSION) || matrix.profile.id }}
       - name: Rust format
         # Formatting is OS- and feature-independent.
         if: env.RUN_RUST == 'true' && matrix.profile.id == 'shipping' && runner.os == 'Linux'
         run: cargo fmt --manifest-path src/rust/Cargo.toml --all -- --check
+      - name: Set up MSVC for Vulkan Clippy
+        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install the Vulkan SDK for Clippy
+        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          ./scripts/windows/install-vulkan-sdk.ps1 `
+            -Version $env:VULKAN_SDK_VERSION `
+            -Sha256 $env:VULKAN_SDK_SHA256 `
+            -MirrorUrl $env:VULKAN_SDK_MIRROR_URL
       - name: Rust Clippy
-        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-glow' && runner.os == 'Windows'
-        run: cargo clippy --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets --features ui-egui-glow -- -D warnings
+        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CMAKE_GENERATOR: Ninja
+          GGML_NATIVE: "OFF"
+        # The shader compiler's nested CMake build needs a short target path.
+        run: cargo clippy --manifest-path src/rust/Cargo.toml --locked --target-dir D:\t -p whisper-dictate-app --all-targets --no-default-features --features shipping-vulkan -- -D warnings
       - name: Rust Clippy with a report for Sonar
-        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-glow' && runner.os == 'Linux'
+        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Linux'
         shell: bash
         run: |
-          cargo clippy --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets --features ui-egui-glow --message-format=json -- -D warnings \
+          cargo clippy --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets --no-default-features --features shipping --message-format=json -- -D warnings \
             | tee clippy-report.json | jq -r '.message.rendered // empty'
       - name: Upload the clippy report
-        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-glow' && runner.os == 'Linux'
+        if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
         with:
           name: sonar-clippy
@@ -511,7 +529,7 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: |
-          cargo check --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets
+          cargo clippy --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets -- -D warnings
           for features in rust-hotkeys audio-capture rust-hotkeys,rust-injection whisper-rs-local,audio-capture,rust-injection; do
             echo "::group::cargo check --features $features"
             cargo check --manifest-path src/rust/Cargo.toml --locked --target-dir target -p whisper-dictate-app --all-targets --features "$features"
@@ -522,8 +540,8 @@ jobs:
         if: env.RUN_RUST == 'true' && matrix.profile.id == 'features'
         run: >-
           cargo nextest run --manifest-path src/rust/Cargo.toml --locked --target-dir target
-          -p whisper-dictate-app --profile ci --lib --bin wd
-          -E 'test(/(_stub_|_without_feature|::reduced_build_|stock_build|unsupported_native_error_is_mapped_to_rebuild_hint|run_with_reports_unsupported_when_local_whisper_feature_absent)/)'
+          -p whisper-dictate-app --profile ci --lib --bin wd --test cli_worker
+          -E 'test(/(_stub_|_without_feature|::reduced_build_|stock_build|unsupported_native_error_is_mapped_to_rebuild_hint|run_with_reports_unsupported_when_local_whisper_feature_absent)/) | test(=run_help_succeeds_on_a_reduced_native_build)'
       - name: Rust tests that need a partial feature set
         # This guard is excluded by both default and shipping; run it once on Linux.
         if: env.RUN_RUST == 'true' && matrix.profile.id == 'features' && runner.os == 'Linux'

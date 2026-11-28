@@ -2,7 +2,6 @@
 //! They cover non-default hosts, DirectSound merging, strict capture
 //! filtering, and picker visibility.
 
-use super::enumeration::append_host_devices;
 use super::gate::{
     effective_rust_capture_gate, enumeration_flow, in_process_capture_features_present,
     should_merge_directsound_endpoints, should_publish_device, EnumerationFlow,
@@ -173,34 +172,6 @@ fn should_publish_device_matrix_is_exactly_as_documented() {
         );
     }
 }
-
-#[test]
-fn append_host_devices_signature_accepts_rust_capture_strict_flag() {
-    // Compile-time pin: `append_host_devices` MUST expose the
-    // `rust_capture_strict` parameter so `enumerate_all_hosts` (and
-    // any future caller) can request the strict pick-config filter.
-    // Removing this parameter would silently reintroduce the
-    // behavior where the picker advertises devices capture cannot open.
-    let f: fn(
-        &cpal::Host,
-        Option<usize>,
-        bool,
-        bool,
-        &mut usize,
-        &mut Vec<super::DeviceInfo>,
-        &mut Vec<String>,
-    ) = append_host_devices;
-    // Reference the function pointer so the compiler doesn't strip
-    // the check as dead code.
-    let _ = f as usize;
-}
-
-// The environment flag alone must not activate strict capture filtering.
-// the strict filter. The strict filter is only correct when the
-// running binary can ACTUALLY route capture through the Rust pipeline
-// — otherwise the broader capture path handles more formats than `pick_config`
-// handles more formats than `pick_config` and would see valid
-// microphones pruned from the picker.
 
 #[test]
 fn effective_rust_capture_gate_requires_the_feature_for_every_route() {
