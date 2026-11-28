@@ -2,7 +2,7 @@
 //! snapshot, gain-boost stage, coarse health verdict, and the
 //! `looks_like_speech` gate.
 
-use super::helpers::{frame_rms, nonzero_or_eps, peak_abs_f64, percentile, rms_f64};
+use super::helpers::{frame_rms, nonzero_or_eps, peak_abs_f64, percentiles, rms_f64};
 use super::StatusThresholds;
 
 /// Per-buffer mic-input measurements taken before applying normalization gain.
@@ -10,7 +10,7 @@ use super::StatusThresholds;
 pub struct AudioCaptureMetrics {
     /// RMS loudness of the raw (pre-boost) buffer, in dBFS.
     pub raw_dbfs: f64,
-    /// Peak absolute sample value in the raw buffer (0.0..=1.0).
+    /// Peak absolute sample value. Resampling can produce peaks above 1.0.
     pub peak: f64,
     /// Gain multiplier the boost stage would apply. Always <= 0.99/peak
     /// so the boosted output never clips.
@@ -36,9 +36,7 @@ pub fn noise_snr(samples: &[f32]) -> (f64, f64) {
     if samples.len() < MIN_SNR_SAMPLES {
         return (-90.0, 0.0);
     }
-    let mut rms = frame_rms(samples);
-    let lo = nonzero_or_eps(percentile(&mut rms.clone(), 10.0));
-    let hi = nonzero_or_eps(percentile(&mut rms, 90.0));
+    let [lo, hi] = percentiles(&mut frame_rms(samples), [10.0, 90.0]).map(nonzero_or_eps);
     let noise_dbfs = 20.0 * lo.log10();
     let snr_db = 20.0 * (hi / lo).log10();
     (noise_dbfs, snr_db)
@@ -187,6 +185,18 @@ mod tests {
         // RMS of constant 0.5 = 0.5 -> 20*log10(0.5) ≈ -6.0206
         assert!((noise - (-6.0206)).abs() < 0.01, "noise={noise}");
         assert!(snr.abs() < 1e-6, "snr={snr}");
+    }
+
+    #[test]
+    fn noise_snr_interpolates_both_percentiles() {
+        let samples: Vec<_> = [0.5, 0.125, 0.75, 0.25]
+            .into_iter()
+            .flat_map(|level| std::iter::repeat_n(level, FRAME_SAMPLES))
+            .collect();
+        let (noise, snr) = noise_snr(&samples);
+        let (lo, hi) = (0.1625_f64, 0.675_f64);
+        assert!((noise - 20.0 * lo.log10()).abs() < 1e-12, "noise={noise}");
+        assert!((snr - 20.0 * (hi / lo).log10()).abs() < 1e-12, "snr={snr}");
     }
 
     #[test]

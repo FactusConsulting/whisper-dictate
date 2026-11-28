@@ -96,12 +96,8 @@ impl MicMeasurements {
         let noise_dbfs = finite("audio_noise_dbfs")?;
         let snr_db = finite("audio_snr_db")?;
         let gain = finite("audio_gain")?;
-        if raw_dbfs > 0.0
-            || !(0.0..=1.0).contains(&peak)
-            || noise_dbfs > 0.0
-            || snr_db < 0.0
-            || gain <= 0.0
-        {
+        // Resampling can produce peaks above full scale.
+        if raw_dbfs > 0.0 || peak < 0.0 || noise_dbfs > 0.0 || snr_db < 0.0 || gain <= 0.0 {
             return None;
         }
         let quality = match status {
