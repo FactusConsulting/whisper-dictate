@@ -18,6 +18,7 @@
   ],
   "words": [
     "agnostically",
+    "ALSA",
     "autostart",
     "autodetection",
     "arecord",
@@ -71,6 +72,7 @@
     "LocalAI",
     "Logi",
     "mgmt",
+    "Moby",
     "mpsc",
     "MSVC",
     "NeMo",
