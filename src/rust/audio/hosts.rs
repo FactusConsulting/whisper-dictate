@@ -185,7 +185,7 @@ pub fn resolve_input(selector: &str) -> Result<ResolvedInput, anyhow::Error> {
         // depend on their availability.
         let mut host_errors = Vec::new();
         let slot = enumerate_host_slot_usable(host_id, &mut host_errors);
-        let idx = pick_empty_selector_index(&slot.names, &slot.usable);
+        let idx = pick_empty_selector_index(&slot.names, &slot.usable, is_alsa_host(host_id));
         if let Some(idx) = idx {
             return Ok(pluck_single(slot, idx));
         }
@@ -297,11 +297,21 @@ pub fn resolve_input(selector: &str) -> Result<ResolvedInput, anyhow::Error> {
 
 /// Fall back to a usable enumerated input, never to ALSA's silent `null` PCM.
 /// A diagnostic can still request `null` explicitly.
-fn pick_empty_selector_index(names: &[String], usable: &[bool]) -> Option<usize> {
+fn pick_empty_selector_index(names: &[String], usable: &[bool], is_alsa: bool) -> Option<usize> {
     names
         .iter()
         .zip(usable.iter())
-        .position(|(name, &usable)| usable && !is_null_pcm(name))
+        .position(|(name, &usable)| usable && !(is_alsa && is_null_pcm(name)))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn is_alsa_host(host: HostId) -> bool {
+    host == HostId::Alsa
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn is_alsa_host(_: HostId) -> bool {
+    false
 }
 
 /// The ALSA null PCM can open but synthesizes silence. Its published name
@@ -341,16 +351,7 @@ pub(crate) fn device_publish_name(device: &cpal::Device) -> String {
     use cpal::traits::DeviceTrait;
     let display = device.to_string();
     match device.id() {
-        Ok(id) => {
-            // `HostId::Alsa` exists only on platforms where cpal builds
-            // the ALSA backend, so the check is gated and non-Linux
-            // hosts simply never get the suffix.
-            #[cfg(target_os = "linux")]
-            let is_alsa = id.host() == cpal::HostId::Alsa;
-            #[cfg(not(target_os = "linux"))]
-            let is_alsa = false;
-            publish_name_with_backend_id(&display, Some(id.id()), is_alsa)
-        }
+        Ok(id) => publish_name_with_backend_id(&display, Some(id.id()), is_alsa_host(id.host())),
         Err(_) => display,
     }
 }

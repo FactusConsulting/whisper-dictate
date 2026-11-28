@@ -103,7 +103,7 @@ fn empty_selector_resolves_to_a_device_the_capture_gate_can_open() {
                 "empty selector resolved to a device the capture gate cannot open"
             );
             assert!(
-                !resolved.device.to_string().eq_ignore_ascii_case("null"),
+                !(is_alsa_host(default_id) && is_null_pcm(&device_publish_name(&resolved.device))),
                 "the fallback must not land on the ALSA null (discard) PCM"
             );
         }
@@ -172,21 +172,33 @@ fn empty_selector_pick_prefers_a_real_usable_device_over_the_null_pcm() {
         "hw:0,6".to_owned(),
     ];
     let usable = vec![true, false, true];
-    assert_eq!(pick_empty_selector_index(&names, &usable), Some(2));
+    assert_eq!(pick_empty_selector_index(&names, &usable, true), Some(2));
 }
 
 #[test]
 fn empty_selector_reports_no_input_when_only_null_pcm_opens() {
     let names = vec!["default".to_owned(), "Dummy output [null]".to_owned()];
     let usable = vec![false, true];
-    assert_eq!(pick_empty_selector_index(&names, &usable), None);
+    assert_eq!(pick_empty_selector_index(&names, &usable, true), None);
+}
+
+#[test]
+fn empty_selector_keeps_null_named_devices_on_other_hosts() {
+    for name in ["null", "Dummy output [null]", "Discard all samples"] {
+        let names = names(&["Unavailable mic", name, "Other mic"]);
+        assert_eq!(
+            pick_empty_selector_index(&names, &[false, true, true], false),
+            Some(1),
+            "{name}"
+        );
+    }
 }
 
 #[test]
 fn empty_selector_pick_returns_none_when_nothing_is_usable() {
     let names = vec!["default".to_owned(), "null".to_owned()];
     let usable = vec![false, false];
-    assert_eq!(pick_empty_selector_index(&names, &usable), None);
+    assert_eq!(pick_empty_selector_index(&names, &usable, true), None);
 }
 
 #[test]
