@@ -201,22 +201,28 @@ pub(super) fn queue(
     queue_with_injector(
         tx,
         busy,
-        history_path,
-        captured_mode,
-        cancellation,
-        target,
+        PasteRequest {
+            history_path,
+            captured_mode,
+            cancellation,
+            target,
+        },
         repaint_notifier,
         NativeInjector,
     );
 }
 
-fn queue_with_injector<I: TextInjector + Send + 'static>(
-    tx: Sender<RuntimeEvent>,
-    busy: Arc<AtomicBool>,
+struct PasteRequest {
     history_path: PathBuf,
     captured_mode: String,
     cancellation: Option<Arc<AtomicBool>>,
     target: Option<crate::platform::foreground_window::WindowInfo>,
+}
+
+fn queue_with_injector<I: TextInjector + Send + 'static>(
+    tx: Sender<RuntimeEvent>,
+    busy: Arc<AtomicBool>,
+    request: PasteRequest,
     repaint_notifier: Option<super::supervisor::RepaintNotifier>,
     mut injector: I,
 ) {
@@ -243,16 +249,16 @@ fn queue_with_injector<I: TextInjector + Send + 'static>(
             // flipped in the settings UI while the runtime stays active
             // applies to the next press .
             let mode = resolve_inject_mode(
-                &captured_mode,
+                &request.captured_mode,
                 std::env::var(INJECT_MODE_ENV).ok(),
                 resolved_live_inject_mode(),
             );
             let _ = tx.send(run_with_injector(
-                &history_path,
+                &request.history_path,
                 &mode,
                 &mut injector,
-                cancellation,
-                target,
+                request.cancellation,
+                request.target,
             ));
             if let Some(notifier) = repaint_notifier.as_ref() {
                 notifier();

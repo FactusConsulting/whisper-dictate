@@ -164,12 +164,7 @@ pub(crate) struct HeartbeatAction {
 }
 
 impl HeartbeatState {
-    /// Build a state that retires after `healthy_quota` consecutive
-    /// healthy beats. Used both by the [`Default`] impl (which passes
-    /// [`HEARTBEAT_HEALTHY_QUOTA`]) and by
-    /// [`spawn_heartbeat_thread_with_config`] so tests can trip the
-    /// retirement branch on a millisecond timescale
-
+    /// Retire after `healthy_quota` consecutive healthy beats.
     pub(crate) fn with_healthy_quota(healthy_quota: u64) -> Self {
         Self {
             healthy_run: 0,

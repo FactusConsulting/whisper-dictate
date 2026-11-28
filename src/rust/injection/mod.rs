@@ -61,14 +61,14 @@ pub(crate) fn reinject_text_for_ui(
 ) -> Result<()> {
     #[cfg(feature = "rust-injection")]
     {
-        return ui::reinject_text(
+        ui::reinject_text(
             text,
             mode,
             target_title,
             target_process,
             target_id,
             xkb_layout,
-        );
+        )
     }
     #[cfg(not(feature = "rust-injection"))]
     {

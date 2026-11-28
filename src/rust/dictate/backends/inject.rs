@@ -36,12 +36,8 @@
 //!    can pass [`Duration::ZERO`]. Paste-mode injection without a
 //!    configured clipboard returns [`InjectError::Backend`] rather than
 //!    silently pasting stale data — surfacing the misconfiguration
-//!    loudly instead of mangling a transcript. The restore delay runs
-//!    on a detached background thread so [`InjectBackend::inject`]
-//!    returns as soon as the chord has been dispatched — without that
-//!    split, every paste-mode utterance would block
-//!    `DictateSession::stop_and_transcribe` (and therefore the next PTT)
-//! for the full 2 s clipboard-restore window.
+//!    loudly instead of mangling a transcript. A background thread restores
+//!    the clipboard. The next recording need not wait for the restore delay.
 //! 2. **Stale push-to-talk modifiers.** A modifier PTT (Shift / Ctrl
 //!    Alt / Cmd) is held physically THROUGH the dictation: when the
 //!    inject burst lands, the OS still sees the modifier down, so a

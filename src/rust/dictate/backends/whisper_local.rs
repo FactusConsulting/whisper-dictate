@@ -188,11 +188,8 @@ impl WhisperLocalTranscribeBackend {
     /// The effective STT prompt for this utterance. Order of precedence
     /// (highest first):
     ///
-    /// 1. **Profile override** (`initial_prompt` key on the matched
-    ///    profile) — populated by
-    ///    [`TranscribeBackend::apply_profile_overrides`]. This wins over
-    ///    every other source so a per-app profile can pin a specific
-    /// vocabulary hint for one utterance .
+    /// 1. **Profile override**: [`TranscribeBackend::apply_profile_overrides`]
+    ///    supplies the matched profile's `initial_prompt` for this utterance.
     /// 2. **Reload-prompt fold** — `config.initial_prompt` treated as the
     ///    BASE + the live dictionary terms, re-read each utterance under
     ///    [`crate::dictionary::ReloadingDictionary`].

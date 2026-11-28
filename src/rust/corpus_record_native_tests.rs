@@ -60,7 +60,7 @@ fn peak_rms_dbfs_empty_zero_case() {
     // even for an all-zero capture.
     let (peak, rms) = peak_rms_dbfs(&[]);
     assert_eq!(peak, -120.0);
-    assert!(rms <= -170.0 && rms >= -180.1, "unexpected rms: {rms}");
+    assert!((-180.1..=-170.0).contains(&rms), "unexpected rms: {rms}");
 }
 
 #[test]

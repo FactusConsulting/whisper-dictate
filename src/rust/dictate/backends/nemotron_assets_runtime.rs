@@ -222,13 +222,13 @@ fn publish_runtime_inner(
                 runtime_active,
             )?
         {
-            let _ = fs::remove_dir_all(&staging);
+            let _ = fs::remove_dir_all(staging);
             return Ok(());
         }
         fs::remove_dir_all(destination)
             .with_context(|| format!("replace old Nemotron runtime {}", destination.display()))?;
     }
-    if let Err(error) = fs::rename(&staging, destination) {
+    if let Err(error) = fs::rename(staging, destination) {
         if process_winner_published_while(
             &error,
             replace_existing,
@@ -237,10 +237,10 @@ fn publish_runtime_inner(
             archive_sha256,
             runtime_active,
         )? {
-            let _ = fs::remove_dir_all(&staging);
+            let _ = fs::remove_dir_all(staging);
             return Ok(());
         }
-        let _ = fs::remove_dir_all(&staging);
+        let _ = fs::remove_dir_all(staging);
         return Err(error).with_context(|| {
             format!(
                 "publish Nemotron runtime {} -> {}",

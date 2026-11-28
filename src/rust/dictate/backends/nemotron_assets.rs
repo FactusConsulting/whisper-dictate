@@ -150,7 +150,7 @@ fn ensure_model_asset_at(
     runtime_active: &AtomicBool,
 ) -> Result<PathBuf> {
     if target.is_file() {
-        match verify_cached_model(&target, asset.sha256, runtime_active) {
+        match verify_cached_model(target, asset.sha256, runtime_active) {
             Ok(()) => return Ok(target.to_path_buf()),
             Err(error) => {
                 if !runtime_active.load(Ordering::Acquire) {
@@ -179,7 +179,7 @@ fn ensure_model_asset_at(
         asset.url,
         asset.sha256,
         asset.size_bytes,
-        &target,
+        target,
         "model",
         runtime_active,
     )?;
@@ -321,8 +321,8 @@ fn ensure_runtime_asset_at(
         return Ok(library);
     }
     extract_runtime_if_missing(
-        &archive,
-        &root,
+        archive,
+        root,
         asset.library_filename,
         asset.sha256,
         runtime_active,

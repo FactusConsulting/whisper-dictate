@@ -50,7 +50,6 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         buf: &[f32],
         recording_s: &Value,
     ) -> Result<TranscriptDecision, SessionError> {
-        let can_measure_snr = buf.len() >= crate::audio_dsp::metrics::MIN_SNR_SAMPLES;
         let mut result = match self.transcribe.transcribe(buf, SR) {
             Ok(result) => result,
             Err(err) => {
@@ -65,7 +64,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
                     reason,
                     recording_s.clone(),
                     Some(&err.to_string()),
-                    if can_measure_snr { metrics } else { None },
+                    metrics,
                     self.worker_event_output,
                 )?;
                 return Ok(TranscriptDecision::Rejected(UtteranceOutcome::NoText {
@@ -73,9 +72,6 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
                 }));
             }
         };
-        if !can_measure_snr {
-            result.audio_metrics = None;
-        }
         // Replacements precede classification: a dictionary may rescue a blacklist
         // phrase, or turn normal text into one. Keep unchanged backend verdicts.
         let replacements = self.rewrite_transcript(writer, &mut result)?;

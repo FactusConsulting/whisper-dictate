@@ -109,7 +109,7 @@ where
             // callback runs on the LL-hook thread for every
             // desktop-wide keydown/keyup (PR #478 regression).
             let mut t = listener_tracker.lock().expect("tracker poisoned");
-            if let Some(out) = dispatch_raw_event(&listener_guard, &mut t, &raw) {
+            if let Some(out) = dispatch_raw_event(listener_guard, &mut t, &raw) {
                 (listener_sink)(out);
             }
         }
