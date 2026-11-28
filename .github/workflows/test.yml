@@ -463,6 +463,7 @@ jobs:
             -MirrorUrl $env:VULKAN_SDK_MIRROR_URL
       - name: Rust Clippy
         if: env.RUN_RUST == 'true' && matrix.profile.id == 'clippy-shipping' && runner.os == 'Windows'
+        shell: pwsh
         env:
           CMAKE_GENERATOR: Ninja
           GGML_NATIVE: "OFF"
