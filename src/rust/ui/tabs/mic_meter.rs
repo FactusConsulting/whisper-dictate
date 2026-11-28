@@ -205,7 +205,7 @@ mod tests {
 
     fn view_labels(app: &mut WhisperDictateApp, compact: bool) -> Vec<String> {
         let palette = ui_palette(&app.settings.ui_theme);
-        let frame = egui::Context::default().run_ui(
+        let mut frame = egui::Context::default().run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -221,6 +221,7 @@ mod tests {
                 }
             },
         );
+        frame.textures_delta.clear();
         frame
             .shapes
             .into_iter()
@@ -241,9 +242,10 @@ mod tests {
     // independent of the theme, widget height, and number of segments.
     fn meter_fills(app: &WhisperDictateApp) -> Vec<egui::Color32> {
         let palette = ui_palette(&app.settings.ui_theme);
-        let frame = egui::Context::default().run_ui(Default::default(), |ui| {
+        let mut frame = egui::Context::default().run_ui(Default::default(), |ui| {
             ui.horizontal(|ui| app.mic_meter(ui, palette, 120.0, 180.0, 24, true));
         });
+        frame.textures_delta.clear();
         frame
             .shapes
             .into_iter()
