@@ -96,7 +96,9 @@ fn write_event(
             }
             RuntimeEvent::Stdout(line) => writeln!(out, "{OUTPUT_PREFIX} stdout: {line}"),
             RuntimeEvent::Stderr(line) => writeln!(out, "{OUTPUT_PREFIX} stderr: {line}"),
-            RuntimeEvent::Exited { code } => writeln!(out, "{OUTPUT_PREFIX} exited (code={code:?})"),
+            RuntimeEvent::Exited { code } => {
+                writeln!(out, "{OUTPUT_PREFIX} exited (code={code:?})")
+            }
             RuntimeEvent::Error(msg) => writeln!(out, "{OUTPUT_PREFIX} error: {msg}"),
         }?;
     }

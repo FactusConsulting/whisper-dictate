@@ -129,7 +129,7 @@ pub(in crate::ui) fn tray_state_for_capture(
     if audio_capture_active {
         return TrayState::Recording;
     }
-    if audio_capture_opening {
+    if audio_capture_opening || pipeline_stage == Some("recording_limit") {
         return TrayState::Processing;
     }
     tray_state_for(status_state, worker_running)

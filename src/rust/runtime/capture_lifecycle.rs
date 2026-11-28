@@ -26,7 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::capture_forwarder::{forward_frames_with_report_and_cap, ForwardEnd, FrameSink};
+use super::capture_forwarder::{
+    forward_frames_with_report_and_cap, ForwardEnd, ForwardReport, FrameSink,
+};
 use super::capture_open_policy::{
     has_named_device, open_with_fallback, probe_startup_device, OpenBreaker, OpenTarget,
     StartupDevice,
@@ -268,16 +270,12 @@ impl<O: CaptureOpener, F: FrameSink> CaptureLifecycle<O, F> {
         let recording_loss = Arc::clone(&self.recording_loss);
         (self.spawn_thread)(Box::new(move || {
             let mut at_cap = None;
-            let mut next_meter_sample = Some(Instant::now());
-            let report = forward_frames_with_report_and_cap(
-                || {
-                    let event = rx.recv().ok()?;
-                    if let PipelineEvent::Frame(frame) = &event {
-                        meter_frame(&slot, &reporter, frame, &mut next_meter_sample);
-                    }
-                    Some(event)
-                },
+            let report = forward_with_meter(
+                || rx.recv().ok(),
                 frames.as_ref(),
+                &slot,
+                &reporter,
+                Instant::now,
                 &mut || {
                     at_cap.get_or_insert_with(|| rx.overflow_snapshot());
                 },
@@ -298,11 +296,11 @@ impl<O: CaptureOpener, F: FrameSink> CaptureLifecycle<O, F> {
 
     fn report_opened(&self, target: OpenTarget, configured_error: Option<&str>, elapsed: Duration) {
         let label = target.effective_label(&self.configured);
+        self.reporter.set_effective_device(label);
         let fallback = target == OpenTarget::SystemDefault && has_named_device(&self.configured);
         let next = if fallback { HEALTH_FALLBACK } else { HEALTH_OK };
         let previous = self.health.swap(next, Ordering::AcqRel);
         if fallback && previous != HEALTH_FALLBACK {
-            self.reporter.set_effective_device(label);
             self.reporter.stderr(format!(
                 "{LOG_PREFIX} configured input unavailable ({}); using the system default input for this recording",
                 configured_error.unwrap_or("unknown error")
@@ -310,7 +308,6 @@ impl<O: CaptureOpener, F: FrameSink> CaptureLifecycle<O, F> {
             self.reporter
                 .status("audio-fallback", Some(label), None, None);
         } else if !fallback && previous != HEALTH_OK {
-            self.reporter.set_effective_device(label);
             self.reporter
                 .status("audio-recovered", Some(label), None, None);
         }
@@ -407,6 +404,28 @@ fn report_startup(reporter: &CaptureReporter, startup: &StartupDevice) -> u8 {
     }
 }
 
+fn forward_with_meter<S, F: FrameSink>(
+    mut receive: impl FnMut() -> Option<PipelineEvent>,
+    frames: &F,
+    slot: &Mutex<Slot<S>>,
+    reporter: &CaptureReporter,
+    mut now: impl FnMut() -> Instant,
+    on_full: &mut dyn FnMut(),
+) -> ForwardReport {
+    let mut next_sample = Some(now());
+    forward_frames_with_report_and_cap(
+        || {
+            receive().inspect(|event| {
+                if let PipelineEvent::Frame(frame) = event {
+                    meter_frame(slot, reporter, frame, &mut next_sample, &mut now);
+                }
+            })
+        },
+        frames,
+        on_full,
+    )
+}
+
 /// Observe raw frames without copying them or locking the session. Only a
 /// sample due for publication needs the slot lock, which orders the send
 /// against closing or stopping the stream.
@@ -415,11 +434,12 @@ fn meter_frame<S>(
     reporter: &CaptureReporter,
     frame: &[f32],
     next_sample: &mut Option<Instant>,
+    now: &mut impl FnMut() -> Instant,
 ) {
     let Some(due) = *next_sample else {
         return;
     };
-    if frame.is_empty() || Instant::now() < due {
+    if frame.is_empty() || now() < due {
         return;
     }
     let slot = lock(slot);
@@ -432,7 +452,7 @@ fn meter_frame<S>(
         return;
     }
     reporter.enqueue_audio_meter(Some(AudioMeterReading::measure(frame)));
-    *next_sample = Some(Instant::now() + AUDIO_METER_INTERVAL);
+    *next_sample = Some(now() + AUDIO_METER_INTERVAL);
     drop(slot);
     reporter.notify_repaint();
 }

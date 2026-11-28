@@ -3,9 +3,12 @@
 In **Live dictation**, hold the push-to-talk shortcut to see the microphone's
 input level. If you use toggle mode, start recording to see the
 level. The bars stay dark in **Ready** because the app has closed the microphone.
+If you reach the recording limit, the app closes the microphone and keeps the recorded audio.
+**Limit reached** does not mean **Ready**. In toggle mode, press the shortcut once to finish the recording.
+In hold mode, release the shortcut. Wait for **Ready** before you start another recording.
 
 Linux can list software-routed audio inputs as well as hardware microphones.
-The `null` source generates silence, so it is not offered as a microphone
+The ALSA `null` source generates silence, so it is not offered as a microphone
 or used as the default. A source named `Monitor of …` carries playback from
 an output device, not speech from a microphone.
 
@@ -18,8 +21,8 @@ transcribed it. Recordings with too little audio to measure have no assessment.
 **Minimal** shows the microphone assessment. Select **Diagnostic** to see the signal-to-noise ratio (SNR), input level, peak, and estimated noise floor.
 For a separate five-second measurement without transcription, run `wd calibrate-mic 5`.
 
-`dBFS` = decibels relative to digital full scale: `0` is the maximum a sample
-can hold, more negative is quieter. There is no positive dBFS.
+`dBFS` means decibels relative to digital full scale. A quieter signal has a more negative level.
+After resampling, a floating-point peak can exceed full scale. The app treats this as a clipping risk.
 
 ## What each number means
 

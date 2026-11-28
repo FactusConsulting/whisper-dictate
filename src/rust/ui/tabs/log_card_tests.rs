@@ -222,7 +222,10 @@ fn final_cards_paint_capture_only_quality_and_diagnostic_numbers_once() {
         assert!(minimal.contains("Post-processing: clean (groq)"));
         let diagnostic = painted_card(&log, LogViewMode::Diagnostic, "en", 900.0);
         assert!(diagnostic.contains(verdict), "{diagnostic}");
-        assert!(diagnostic.contains(&format!("peak={amplitude:.3}")), "{diagnostic}");
+        assert!(
+            diagnostic.contains(&format!("peak={amplitude:.3}")),
+            "{diagnostic}"
+        );
         for metric in ["raw=", "peak=", "noise=", "snr=", "gain="] {
             assert!(!minimal.contains(metric));
             assert_eq!(diagnostic.matches(metric).count(), 1, "{diagnostic}");

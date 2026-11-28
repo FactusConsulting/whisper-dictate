@@ -443,7 +443,7 @@ fn reaching_max_record_closes_the_microphone_until_the_recording_ends() {
         .collect();
     assert_eq!(meter.first().unwrap().payload["active"], true);
     let cleared = meter.last().unwrap();
-    assert_eq!(cleared.state.as_deref(), Some("capture_lost"));
+    assert_eq!(cleared.state.as_deref(), Some("recording_limit"));
     assert_eq!(cleared.payload["active"], false);
     assert_eq!(cleared.payload["level"], 0.0);
 

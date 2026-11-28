@@ -312,7 +312,11 @@ pub fn run_with_writer(
 /// the hot session path — this runner is CLI-only, not the live dictation
 /// loop, so an extra indirect call per corpus item is irrelevant.
 trait AnyTranscribeBackend {
-    fn transcribe(&self, pcm: &[f32], sample_rate: u32) -> Result<TranscribeResult, TranscribeError>;
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError>;
     /// Apply this item's language hint before the next `transcribe` call. A
     /// bench corpus can mix languages (Danish + English fixtures in the same
     /// run); without this override the backend would be built once with the

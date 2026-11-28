@@ -464,6 +464,7 @@ else
     warn "jq is missing; skipping the microphone list check"
 fi
 warn "With a microphone, check that the bars move during speech and clear after release. Check the mic assessment in Minimal and the SNR in Diagnostic."
+warn "Check the recording limit in both views. At Limit reached, press the shortcut in toggle mode or release it in hold mode. Check that the recorded audio is processed before Ready appears."
 
 # --------------------------------------------------------------------------
 # GGML tiny-fixture resolution — for `self-test whisper-load` ONLY.

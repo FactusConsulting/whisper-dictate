@@ -20,7 +20,9 @@ use crate::hotkey::coordinator::{
     CoordinatorThread, Mode, Options,
 };
 use crate::runtime::capture_forwarder::SessionFrameSink;
-use crate::runtime::capture_test_support::{lifecycle_with, wait_until, FakeFailure, FakeOpener};
+use crate::runtime::capture_test_support::{
+    lifecycle_with, wait_until, FakeFailure, FakeOpener, ReporterRig,
+};
 use crate::runtime::live_settings::LiveEnvOverrides;
 use crate::runtime::recording_capture::RecordingCaptureHandle;
 use crate::runtime::rust_session_sink::{
@@ -103,6 +105,7 @@ struct Rig {
     session: Arc<Mutex<ProbeSession>>,
     capture: RecordingCaptureHandle,
     capture_stop: crate::runtime::supervisor::CaptureStop,
+    capture_events: ReporterRig,
     seen: Arc<Mutex<Vec<(usize, usize)>>>,
     cues: Arc<Mutex<Vec<(CueKind, usize)>>>,
 }
@@ -124,13 +127,14 @@ fn rig_with(config: SessionConfig, gate: Option<mpsc::Receiver<()>>) -> Rig {
         }));
     let session = Arc::new(Mutex::new(session));
     let frames = Arc::new(SessionFrameSink::new(Arc::clone(&session)));
-    let (lifecycle, _reporter) = lifecycle_with(&opener, frames, "");
+    let (lifecycle, capture_events) = lifecycle_with(&opener, frames, "");
     let capture_stop = lifecycle.capture_stop();
     Rig {
         opener,
         session,
         capture: Arc::new(lifecycle),
         capture_stop,
+        capture_events,
         seen,
         cues,
     }
@@ -412,44 +416,61 @@ fn stale_cancel_keeps_a_newer_recording_and_its_microphone() {
 #[test]
 fn reaching_max_record_closes_the_microphone_before_the_recording_ends() {
     let _env = env_lock();
-    let config = SessionConfig {
-        max_record_seconds: Some(1.0),
-        ..SessionConfig::default()
-    };
-    let rig = rig_with(config, None);
-    let (coord, thread) = coordinator(&rig.session, Arc::clone(&rig.capture), Mode::Toggle);
+    for (mode, finish) in [
+        (Mode::Toggle, CoordinatorEvent::Press),
+        (Mode::HoldToTalk, CoordinatorEvent::Release),
+    ] {
+        let config = SessionConfig {
+            max_record_seconds: Some(1.0),
+            ..SessionConfig::default()
+        };
+        let rig = rig_with(config, None);
+        let (coord, thread) = coordinator(&rig.session, Arc::clone(&rig.capture), mode);
 
-    coord.send(CoordinatorEvent::Press);
-    wait_until("toggle-on opens the mic", || rig.opener.open_streams() == 1);
-    // The fake exposes the stream before open() registers its forwarder.
-    // Wait for the post-open start cue before sending an immediate cap frame;
-    // otherwise this test exercises the opening race instead of the cap policy.
-    wait_until("toggle-on announces the open recording", || {
-        rig.cues
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(cue, _)| *cue == CueKind::Start)
-    });
-    assert!(rig.opener.feed(PipelineEvent::Frame(vec![0.1; 2 * SR])));
-    wait_until("the cap closes the mic without a second press", || {
-        rig.opener.open_streams() == 0
-    });
-    assert_eq!(
-        rig.session.lock().unwrap().state(),
-        SessionState::Recording { id: 1 },
-        "the recording itself continues until the toggle press"
-    );
+        coord.send(CoordinatorEvent::Press);
+        // Wait for the claimed stream, not just the fake device's open.
+        wait_until("first press announces the recording", || {
+            rig.cues
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(cue, _)| *cue == CueKind::Start)
+        });
+        if mode == Mode::Toggle {
+            coord.send(CoordinatorEvent::Release);
+        }
+        assert!(rig.opener.feed(PipelineEvent::Frame(vec![0.1; 2 * SR])));
+        wait_until("the meter reports the recording limit", || {
+            rig.capture_events.drain().iter().any(|event| {
+                matches!(event, RuntimeEvent::Worker(event) if event.event == "audio"
+                    && event.state.as_deref() == Some("recording_limit"))
+            })
+        });
+        wait_until("the limit closes the mic", || {
+            rig.opener.open_streams() == 0
+        });
+        assert_eq!(
+            rig.session.lock().unwrap().state(),
+            SessionState::Recording { id: 1 }
+        );
+        assert!(rig.seen.lock().unwrap().is_empty());
 
-    coord.send(CoordinatorEvent::Press);
-    wait_until("toggle-off transcribes the capped audio", || {
-        rig.seen.lock().unwrap().len() == 1
-    });
-    assert_eq!(rig.seen.lock().unwrap()[0], (SR, 0));
-    assert_eq!(rig.opener.opened().len(), 1);
+        coord.send(finish);
+        wait_until("the shortcut transcribes the capped audio", || {
+            rig.seen.lock().unwrap().len() == 1
+        });
+        assert_eq!(rig.seen.lock().unwrap()[0], (SR, 0));
+        assert_eq!(rig.opener.opened().len(), 1);
 
-    coord.shutdown();
-    thread.join();
+        coord.send(CoordinatorEvent::Press);
+        wait_until("the next recording opens normally", || {
+            rig.opener.open_streams() == 1
+        });
+        assert_eq!(rig.opener.opened().len(), 2);
+        coord.send(CoordinatorEvent::Cancel);
+        coord.shutdown();
+        thread.join();
+    }
 }
 
 #[test]
