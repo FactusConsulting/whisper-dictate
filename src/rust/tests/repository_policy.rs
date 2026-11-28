@@ -186,7 +186,6 @@ fn product_docs_describe_the_current_runtime_only() {
     let readme = read_repo("README.md");
     for required in [
         "[latest release](https://github.com/FactusConsulting/whisper-dictate/releases/latest)",
-        "**Download the selected local model.**",
         "[Contributing](CONTRIBUTING.md)",
     ] {
         assert!(
@@ -413,7 +412,7 @@ fn generated_settings_docs_match_the_schema_exactly() {
     let mut lines = vec![
         "_Generated from \x60shared/config/settings_schema.json\x60 by \x60scripts/dev/gen-settings-docs.ps1\x60 -- do not edit this block by hand; regenerate with \x60pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen-settings-docs.ps1\x60._".to_owned(),
         String::new(),
-        "Every runtime setting, grouped by area. **Live** settings apply on the next record start/stop; **Restart** settings (backend, model, device, compute type, hotkey) need the runtime restarted. The env var is read at startup; the same name without the \x60VOICEPI_\x60 prefix, lower-cased, is the \x60config.json\x60 key. For rows marked **Nullable**, JSON \x60null\x60 is an explicit clear that suppresses an ambient environment value; a missing key continues to use the environment and then the schema default.".to_owned(),
+        "Use the **Key** column for `config.json` and the **Env var** column for environment variables. **Live** settings apply at the next recording boundary. Restart the runtime after you change a **Restart** setting. For a **Nullable** key, JSON `null` clears the value and overrides the environment. If the key is absent, the app checks the environment and then uses the default.".to_owned(),
         String::new(),
     ];
     for (category, title) in titles {

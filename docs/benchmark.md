@@ -1,12 +1,7 @@
 # Benchmark corpus
 
-This directory contains a small local evaluation corpus for comparing STT
-backends on the phrases whisper-dictate actually needs to handle: Danish,
-English, mixed Danish/English, terminal commands, product names and technical
-terms.
-
-The repo stores the manifest only. Audio recordings are local artifacts and are
-ignored by git.
+The [benchmark manifest](../benchmark/corpus.json) contains reference text for Danish, English, technical terms, and terminal commands.
+The repository does not include your recordings.
 
 ## Record audio
 
@@ -21,6 +16,9 @@ wd corpus-record <ID>
 The System tab in the app has a UI equivalent (picker + Record button).
 
 ## Run a benchmark
+
+Check your speech and post-processing endpoints before starting the benchmark.
+A hosted speech provider receives the audio. A remote post-processor can receive the transcript.
 
 ```powershell
 wd bench

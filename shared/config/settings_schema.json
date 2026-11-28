@@ -179,7 +179,7 @@
       "default": "off",
       "live": true,
       "choices": ["off", "en", "da", "both"],
-      "description": "Opt-in deterministic spoken formatting commands: off, en (new line/comma/period), da (ny linje/komma/punktum), or both.",
+      "description": "Spoken commands insert line breaks and punctuation. Select off, en (English), da (Danish), or both.",
       "advanced": true,
       "category": "postprocess"
     },
@@ -248,7 +248,7 @@
       "key": "target_dbfs",
       "default": "-20",
       "live": true,
-      "description": "Loudness target (dBFS, <= 0) for quiet-boost normalisation. Lower (e.g. -16) boosts quiet speech harder.",
+      "description": "Target level for quiet speech in dBFS. A higher value, such as -16 instead of -20, requests more gain. Peak level limits the gain.",
       "advanced": true,
       "category": "audio"
     },
@@ -411,7 +411,7 @@
       "key": "local_only",
       "default": null,
       "live": false,
-      "description": "Privacy lock: block cloud/BYOK backends and force model libraries into offline mode (HF/Transformers/W&B offline). A library/runtime guard, not an OS firewall rule.",
+      "description": "Block remote speech and post-processing requests and managed model downloads. Compatible loopback endpoints remain available. This setting does not control separate services.",
       "advanced": true,
       "category": "stt-cloud"
     },
@@ -463,7 +463,7 @@
       "min": 100,
       "max": 600000,
       "step": 100,
-      "description": "Base/floor wall-clock budget (ms) for the rewrite; the effective timeout scales with length (+20 ms/char up to a 30 s ceiling) then falls back to dictionary-final text.",
+      "description": "Minimum rewrite timeout in milliseconds. The length-based allowance has a 30-second ceiling. A larger minimum still applies.",
       "advanced": true,
       "category": "postprocess"
     },
@@ -496,7 +496,7 @@
       "key": "post_redact",
       "default": null,
       "live": true,
-      "description": "Opt-in local redaction before cloud post-processing: replace emails, phone numbers and common API tokens with placeholders, restored afterward when possible.",
+      "description": "Mask email addresses, phone numbers, and common API tokens in text sent to OpenAI or Groq for post-processing. Restore the original values when possible.",
       "advanced": true,
       "category": "postprocess"
     },
@@ -506,7 +506,7 @@
       "default": null,
       "live": true,
       "nullable": true,
-      "description": "Extra comma-separated names/terms to redact before cloud post-processing. Original values are never written to metrics.",
+      "description": "Additional comma-separated terms to mask when post_redact is enabled. Metrics and history can still contain the original text.",
       "advanced": true,
       "category": "postprocess"
     },

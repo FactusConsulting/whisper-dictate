@@ -44,7 +44,7 @@ if ($unknownCategories.Count -gt 0) {
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add('_Generated from `shared/config/settings_schema.json` by `scripts/dev/gen-settings-docs.ps1` -- do not edit this block by hand; regenerate with `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen-settings-docs.ps1`._')
 $lines.Add('')
-$lines.Add('Every runtime setting, grouped by area. **Live** settings apply on the next record start/stop; **Restart** settings (backend, model, device, compute type, hotkey) need the runtime restarted. The env var is read at startup; the same name without the `VOICEPI_` prefix, lower-cased, is the `config.json` key. For rows marked **Nullable**, JSON `null` is an explicit clear that suppresses an ambient environment value; a missing key continues to use the environment and then the schema default.')
+$lines.Add('Use the **Key** column for `config.json` and the **Env var** column for environment variables. **Live** settings apply at the next recording boundary. Restart the runtime after you change a **Restart** setting. For a **Nullable** key, JSON `null` clears the value and overrides the environment. If the key is absent, the app checks the environment and then uses the default.')
 $lines.Add('')
 foreach ($category in $titles.Keys) {
     $rows = @($schema.settings | Where-Object { $_.category -eq $category })

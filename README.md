@@ -7,17 +7,15 @@
 <p align="center"><strong>Speak prompts instead of typing them.</strong></p>
 
 <p align="center">
-  <img src="assets/live-dictation.png" width="820" alt="Live dictation in the whisper-dictate GUI: each utterance shows the transcript and a per-utterance microphone/model health grade">
+  <img src="assets/live-dictation.png" width="820" alt="Live dictation showing transcripts and microphone signal quality">
 </p>
 
-whisper-dictate is app-agnostic push-to-talk dictation. Hold a key, speak,
-release, and the text is inserted into the focused window: a terminal, browser,
-editor, chat app, or any other text field.
+Hold the push-to-talk key and speak. Release the key to insert the transcript into the active text field.
 
-Local Whisper is the default speech engine, so normal dictation keeps audio on
-your computer. OpenAI, Groq, NVIDIA Nemotron 3.5 ASR, and custom
-OpenAI-compatible endpoints are
-available when you explicitly select cloud speech recognition.
+Local Whisper is the default engine. It transcribes on your computer and requires a Vulkan build and a suitable GPU.
+The published Linux and Nix packages do not include Vulkan support for Whisper.
+Choose a [supported speech backend](docs/STT_BACKENDS.md) before downloading a model.
+The app does not switch to a hosted provider automatically.
 
 ## Start dictating
 
@@ -40,31 +38,25 @@ available when you explicitly select cloud speech recognition.
      wd setup-ubuntu
      ```
 
-   - Nix:
+   - Nix: open the UI without installing a package:
 
      ```bash
-     nix run github:FactusConsulting/whisper-dictate -- run --key f9 --lang en
+     nix run github:FactusConsulting/whisper-dictate -- ui
      ```
 
 2. **Open the app**
 
    - Windows: open **whisper-dictate** from the Start menu.
-   - Linux: run `wd ui`.
+   - Linux: if setup did not open the app, run `wd ui` from an installed package.
 
-3. **Choose your microphone, push-to-talk key, and spoken language.** The
-   Settings sidebar has a **Simple / Advanced** switch at the top — Simple
-   shows only these essentials plus the engine, model, and inject mode;
-   Advanced (the default) shows every tuning knob. Your choice is remembered
-   across restarts.
+3. **Choose your settings.** Select your microphone, push-to-talk key, speech engine, and language.
+   Use **Simple** for common settings or **Advanced** for all settings.
 
-4. **Download the selected local model.** On a clean installation, use the
-   Download action on the Runtime screen and wait for verification to finish.
-   Cloud speech recognition does not require a local model.
+4. **Prepare the speech engine.** For local Whisper, download the selected model in **Settings > Speech**.
+   Wait for verification to finish. For a hosted provider, configure the endpoint and credentials instead.
 
-5. **Click Start.** Focus the app where you want the text, hold the configured
-   key while speaking, and release it to transcribe and insert the result.
-
-Everything else has a default.
+5. **Start dictation.** Click **Start**. Put the cursor in the target text field.
+   Hold the configured key while you speak. Release it to insert the transcript.
 
 ## Terminal use
 

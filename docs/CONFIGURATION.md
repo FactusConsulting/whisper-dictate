@@ -3,10 +3,7 @@
 Every setting whisper-dictate reads, its possible values and defaults, and
 how to set it on each platform. Three surfaces:
 
-- **Desktop Settings UI** — the easiest way; the Rust settings app writes
-  `%APPDATA%\WhisperDictate\config.json`. The **UI tab** column in the cheat
-  sheet below names the tab each knob lives on (`—` = not in the UI, available
-  only as an env var / `config.json` key).
+- **Desktop Settings UI** writes your choices to `config.json`. Use the **Key** column for JSON names and **Env var** for environment names.
 - **Environment variables** — read once at startup. Best when you launch
   from a Start-menu shortcut / installed launcher (no place to pass flags).
 - **CLI flags** — passed to the launcher; override the matching env var for
@@ -109,7 +106,7 @@ further down.
 <!-- BEGIN GENERATED SETTINGS REFERENCE -->
 _Generated from `shared/config/settings_schema.json` by `scripts/dev/gen-settings-docs.ps1` -- do not edit this block by hand; regenerate with `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen-settings-docs.ps1`._
 
-Every runtime setting, grouped by area. **Live** settings apply on the next record start/stop; **Restart** settings (backend, model, device, compute type, hotkey) need the runtime restarted. The env var is read at startup; the same name without the `VOICEPI_` prefix, lower-cased, is the `config.json` key. For rows marked **Nullable**, JSON `null` is an explicit clear that suppresses an ambient environment value; a missing key continues to use the environment and then the schema default.
+Use the **Key** column for `config.json` and the **Env var** column for environment variables. **Live** settings apply at the next recording boundary. Restart the runtime after you change a **Restart** setting. For a **Nullable** key, JSON `null` clears the value and overrides the environment. If the key is absent, the app checks the environment and then uses the default.
 
 ### Core (the first-time-setup basics) -- 7 basic
 
@@ -144,7 +141,7 @@ Every runtime setting, grouped by area. **Live** settings apply on the next reco
 | `stt_model` | `VOICEPI_STT_MODEL` | _(unset)_ | Nullable | Restart | Transcription model used when stt_backend=openai. Cloud providers use a model id (for example gpt-4o-mini-transcribe). In-process Nemotron accepts the verified official model id or an existing local .gguf path. For the local Hviske CUDA service with stt_provider=custom, select local:syvai/hviske-v5.3 or local:syvai/hviske-v6. |
 | `stt_base_url` | `VOICEPI_STT_BASE_URL` | `https://api.openai.com/v1` | Value | Restart | Transcription endpoint used when stt_backend=openai. Local Hviske ignores this setting and uses the on-device CUDA service. OpenAI-compatible providers use an https URL; Nemotron uses Riva gRPC (grpc://localhost:50051 or https://grpc.nvcf.nvidia.com:443). With a suitable GPU, Nemotron can use inproc://nemotron and download the verified runtime and model. For hosted multilingual Nemotron, append ?function-id=YOUR_FUNCTION_ID. |
 | `stt_timeout_ms` | `VOICEPI_STT_TIMEOUT_MS` | `30000` | Value | Restart | Maximum wait (ms) for an external transcription request before it is abandoned. |
-| `local_only` | `VOICEPI_LOCAL_ONLY` | _(unset)_ | Value | Restart | Privacy lock: block cloud/BYOK backends and force model libraries into offline mode (HF/Transformers/W&B offline). A library/runtime guard, not an OS firewall rule. |
+| `local_only` | `VOICEPI_LOCAL_ONLY` | _(unset)_ | Value | Restart | Block remote speech and post-processing requests and managed model downloads. Compatible loopback endpoints remain available. This setting does not control separate services. |
 
 ### Audio capture & voice activity
 
@@ -152,7 +149,7 @@ Every runtime setting, grouped by area. **Live** settings apply on the next reco
 |---|---|---|---|---|---|
 | `release_tail_ms` | `VOICEPI_RELEASE_TAIL_MS` | `200` | Value | Live | Keep capturing briefly (ms; 0 disables) after the hotkey is released so final syllables/words are not clipped. |
 | `max_record_s` | `VOICEPI_MAX_RECORD_S` | `120` | Value | Live | Maximum recording length (seconds; 0 disables the cap). Beyond it, further audio is dropped with a warning; audio up to the cap is still transcribed. |
-| `target_dbfs` | `VOICEPI_TARGET_DBFS` | `-20` | Value | Live | Loudness target (dBFS, <= 0) for quiet-boost normalisation. Lower (e.g. -16) boosts quiet speech harder. |
+| `target_dbfs` | `VOICEPI_TARGET_DBFS` | `-20` | Value | Live | Target level for quiet speech in dBFS. A higher value, such as -16 instead of -20, requests more gain. Peak level limits the gain. |
 | `min_input_dbfs` | `VOICEPI_MIN_INPUT_DBFS` | `-55` | Value | Live | Reject utterances quieter than this (dBFS) as 'input too quiet'. |
 | `min_snr_db` | `VOICEPI_MIN_SNR_DB` | `6` | Value | Live | Reject utterances with speech-vs-noise contrast below this (dB) as 'no speech contrast'. |
 | `audio_ducking` | `VOICEPI_AUDIO_DUCKING` | _(unset)_ | Value | Restart | Windows only: while recording, lower other apps' audio sessions and restore them before transcription. Disabled by default. |
@@ -162,7 +159,7 @@ Every runtime setting, grouped by area. **Live** settings apply on the next reco
 
 | Key | Env var | Default | Config JSON | Live/Restart | Description |
 |---|---|---|---|---|---|
-| `format_commands` | `VOICEPI_FORMAT_COMMANDS` | `off` | Value | Live | Opt-in deterministic spoken formatting commands: off, en (new line/comma/period), da (ny linje/komma/punktum), or both. |
+| `format_commands` | `VOICEPI_FORMAT_COMMANDS` | `off` | Value | Live | Spoken commands insert line breaks and punctuation. Select off, en (English), da (Danish), or both. |
 | `dictionary` | `VOICEPI_DICTIONARY` | _(unset)_ | Nullable | Live | Path(s) to custom dictionary file(s) providing a bounded vocabulary prompt plus exact smart replacements for product/app names. |
 | `dictionary_enabled` | `VOICEPI_DICTIONARY_ENABLED` | `1` | Value | Live | Toggle dictionary loading without removing the file. Set 0/false/no/off to disable. |
 | `dictionary_max_terms` | `VOICEPI_DICTIONARY_MAX_TERMS` | `80` | Value | Live | Maximum number of dictionary terms appended to the Whisper prompt, keeping prompt injection bounded as the dictionary grows. |
@@ -171,11 +168,11 @@ Every runtime setting, grouped by area. **Live** settings apply on the next reco
 | `post_mode` | `VOICEPI_POST_MODE` | `raw` | Value | Live | Rewrite style for the post-processor: raw, clean, prompt, terminal, slack, email, or bullets (bullet-list alias). |
 | `post_model` | `VOICEPI_POST_MODEL` | `qwen2.5:3b` | Value | Live | Text model used by the selected post-processor: an Ollama model name or an OpenAI-compatible chat model. |
 | `post_base_url` | `VOICEPI_POST_BASE_URL` | `http://localhost:11434` | Value | Restart | Post-processing endpoint (local Ollama by default; an OpenAI-compatible /chat/completions URL for cloud). Blocked for external providers by local_only. |
-| `post_timeout_ms` | `VOICEPI_POST_TIMEOUT_MS` | `4000` | Value | Live | Base/floor wall-clock budget (ms) for the rewrite; the effective timeout scales with length (+20 ms/char up to a 30 s ceiling) then falls back to dictionary-final text. |
+| `post_timeout_ms` | `VOICEPI_POST_TIMEOUT_MS` | `4000` | Value | Live | Minimum rewrite timeout in milliseconds. The length-based allowance has a 30-second ceiling. A larger minimum still applies. |
 | `post_max_input_chars` | `VOICEPI_POST_MAX_INPUT_CHARS` | `4000` | Value | Live | Maximum number of characters sent to the post-processor. |
 | `post_max_output_chars` | `VOICEPI_POST_MAX_OUTPUT_CHARS` | `4000` | Value | Live | Maximum number of rewritten characters accepted back from the post-processor. |
-| `post_redact` | `VOICEPI_POST_REDACT` | _(unset)_ | Value | Live | Opt-in local redaction before cloud post-processing: replace emails, phone numbers and common API tokens with placeholders, restored afterward when possible. |
-| `post_redact_terms` | `VOICEPI_POST_REDACT_TERMS` | _(unset)_ | Nullable | Live | Extra comma-separated names/terms to redact before cloud post-processing. Original values are never written to metrics. |
+| `post_redact` | `VOICEPI_POST_REDACT` | _(unset)_ | Value | Live | Mask email addresses, phone numbers, and common API tokens in text sent to OpenAI or Groq for post-processing. Restore the original values when possible. |
+| `post_redact_terms` | `VOICEPI_POST_REDACT_TERMS` | _(unset)_ | Nullable | Live | Additional comma-separated terms to mask when post_redact is enabled. Metrics and history can still contain the original text. |
 
 ### Injection, hotkeys & feedback
 
@@ -237,9 +234,9 @@ advanced guards) and so are documented by hand here:
 |---|---|---|---|
 | `VOICEPI_STT_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | _(unset)_ | API key | Bearer token for `stt_backend=openai`. `VOICEPI_STT_API_KEY` wins; generic keys are used only for their matching provider host (`groq.com` or `openai.com`, including subdomains). Custom endpoints require `VOICEPI_STT_API_KEY` or an endpoint-specific saved key. For Nemotron, map an NVIDIA key into `VOICEPI_STT_API_KEY` for the current process (the app deliberately does not treat an arbitrary `NVIDIA_API_KEY` as a generic key). The native UI and CLI can read provider keys from the **OS credential store** or its `api-keys.json` fallback; environment variables remain the portable headless option. **Never** stored in `config.json`. |
 | `VOICEPI_POST_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | _(unset)_ | API key | Bearer token for cloud post-processing. `VOICEPI_POST_API_KEY` takes precedence; otherwise the runtime can reuse the resolved Cloud STT key when endpoint provenance matches. |
-| `stt_provider` (`config.json`) | `openai` | `openai` \| `groq` \| `custom` \| `nemotron` | Rust UI cloud-STT provider selector. A fresh Nemotron selection uses in-process `inproc://nemotron` and automatically downloads the verified model/runtime; an existing NIM can be selected explicitly with Riva gRPC at `grpc://localhost:50051`. Nemotron offers English-only (`type=en-US`) and multilingual (`type=multi`) profiles. Auto language detection requires the multilingual profile; Custom accepts an OpenAI-compatible URL and model name. |
+| `stt_provider` (`config.json`) | `openai` | `openai` \| `groq` \| `custom` \| `nemotron` | When you switch to Nemotron, the app selects local multilingual inference if the model fits. Otherwise it selects NVIDIA's hosted English endpoint. Check the endpoint before testing or dictating. |
 | `ui_theme` (`config.json`) | `dark` | `dark` \| `light` | Rust settings UI visual theme. UI-only; does not restart dictation or affect the native runtime. |
-| `XKB_DEFAULT_LAYOUT` | _(unset)_ | XKB layout name | **Wayland only.** Consulted after `VOICEPI_XKB_LAYOUT` for special-char injection layout; `--lang` auto-sets it if unset. |
+| `XKB_DEFAULT_LAYOUT` | _(unset)_ | XKB layout name | Fallback keyboard layout for keycode-based typing on Wayland. Set `VOICEPI_XKB_LAYOUT` explicitly if the keyboard layout differs from the fallback. |
 | `VOICEPI_NO_COLOR` / `NO_COLOR` | _(unset)_ | any non-empty | Disable ANSI styling for interactive terminal status lines. Piped output, logs, JSON and the Rust UI stay plain automatically. |
 | `VOICEPI_SKIP_SYSCHECK` | _(unset)_ | any non-empty | Linux: skip the `packaging/linux/ubuntu26.04/setup.sh` apt-dep check. Auto-set by the Homebrew/Nix wrappers. |
 
@@ -260,10 +257,8 @@ Where to put `config.json`:
 - Windows: `%APPDATA%\WhisperDictate\config.json`
 - Linux/macOS: `${XDG_CONFIG_HOME:-~/.config}/whisper-dictate/config.json`
 
-`config.json` is read before env-var fallback, so the keys below override your
-env for matching settings. Restart-only settings (`stt_backend`, `model`,
-`device`, `audio_device`, `key`) need the runtime restarted; the rest apply on
-the next record start/stop.
+For matching settings, `config.json` takes precedence over environment variables.
+Check the **Live/Restart** column. Live changes apply at the next recording boundary. Restart the runtime to apply a restart-only change.
 
 ### Set up from the CLI / export your config
 
@@ -395,8 +390,8 @@ export VOICEPI_DEVICE=vulkan
 export VOICEPI_LANG=da
 ```
 
-For Danish Edda, use the [manual GGML file setup](STT_BACKENDS.md#use-an-edda-model-from-a-local-file)
-instead of choosing a built-in model.
+For Danish dictation, start with [Danish Turbo](STT_BACKENDS.md#danish-turbo-and-danish-quality).
+Download the preset in Speech settings. Use the [custom file instructions](STT_BACKENDS.md#use-an-edda-model-from-a-local-file) only for your own GGML file.
 
 ### Recipe B — Cloud STT + API key (Groq or OpenAI)
 
@@ -416,15 +411,14 @@ variable is the most portable option.
 }
 ```
 
-PowerShell:
+PowerShell, for one session without conflicting saved settings:
 
 ```powershell
-setx VOICEPI_STT_BACKEND openai
-setx VOICEPI_STT_BASE_URL https://api.groq.com/openai/v1
-setx VOICEPI_STT_MODEL whisper-large-v3-turbo
-# Key via env (headless). Prefer a per-session var over setx so it isn't
-# persisted to the user registry in plain text:
-$env:VOICEPI_STT_API_KEY = "gsk_..."   # or GROQ_API_KEY
+$env:VOICEPI_STT_BACKEND = "openai"
+$env:VOICEPI_STT_BASE_URL = "https://api.groq.com/openai/v1"
+$env:VOICEPI_STT_MODEL = "whisper-large-v3-turbo"
+# Save the Groq key in Settings or supply GROQ_API_KEY through your secret manager.
+wd run
 ```
 
 bash:
@@ -458,9 +452,8 @@ Notes:
 
 ### Recipe C — Post-processing (local Ollama or remote server)
 
-Add a second text pass after STT + dictionary replacements to clean punctuation,
-reformat for Slack/email, etc. Default is local Ollama; point it at a remote
-server by changing `post_base_url`.
+Post-processing is off by default. Enable it to rewrite the transcript after dictionary replacements.
+This example uses local Ollama. A remote Ollama server receives the transcript at the URL you configure.
 
 `config.json` (local Ollama):
 
@@ -498,14 +491,11 @@ Notes:
   `post_base_url` to the provider's `/chat/completions` host, `post_model` to a
   chat model, and supply `VOICEPI_POST_API_KEY` (falls back to the Cloud STT
   key). Blocked by `VOICEPI_LOCAL_ONLY=1`.
-- **Redaction:** before any cloud rewrite, set `post_redact=1` to replace emails,
-  phone numbers and common API tokens with placeholders (restored afterward when
-  possible); add your own names/terms with `post_redact_terms`. Original values
-  are never written to metrics.
-- **Timeout:** `post_timeout_ms` is the floor; the effective budget scales with
-  text length (+20 ms/char, 30 s ceiling), then falls back to the dictionary-final
-  text if the rewrite is still too slow — so a slow model degrades gracefully
-  rather than dropping text.
+- **Redaction:** Set `post_redact=1` to mask email addresses, phone numbers, and common API tokens before OpenAI or Groq rewrites text.
+  Use `post_redact_terms` for additional terms. The app restores the original text when possible.
+  Redaction does not cover Ollama requests, speech recognition audio, or transcripts in history and metrics.
+- **Timeout:** The app uses at least `post_timeout_ms`. The length-based allowance adds 20 ms per character and has a 30-second ceiling.
+  An explicit base timeout above 30 seconds still applies. If the rewrite times out, the app uses the text after dictionary replacements.
 - **Language:** the rewrite prompt names the language the transcription pass
   actually ran in and instructs the model to reply in that same language, never
   to translate, and to leave numerals exactly as dictated. That is the
@@ -544,15 +534,10 @@ export VOICEPI_FEEDBACK_SOUNDS=1    # audible cue since no console is visible
 
 Notes:
 
-- **Wayland injection uses `ydotool`** (direct evdev keycodes); the daemon needs
-  access to `/dev/uinput`. On NixOS the module already wires up ydotool/uinput;
-  on other distros install `ydotool`, run `ydotoold`, and add your user to the
-  `input` group (or grant uinput access). Run `wd doctor` to
-  check the Wayland health prerequisites before loading Whisper.
-- **`xkb_layout`** sets the keycode layout for special-character injection
-  (highest priority; `XKB_DEFAULT_LAYOUT` is the fallback, and `--lang`
-  auto-sets it if unset). Use `dk`, `se`, `de`, `no`, … to match your physical
-  layout so `æ ø å` and friends land correctly.
+- **Wayland:** evdev captures hotkeys. Text injection uses a helper compatible with your compositor.
+  If you use `ydotool`, its daemon needs access to `/dev/uinput`. Run `wd doctor` to check your setup.
+- **Keyboard layout:** for keycode-based typing, set `xkb_layout` to your physical layout, such as `dk` or `de`.
+  The `--lang` option selects the spoken language, not the keyboard layout.
 - **X11 instead of Wayland:** `inject_mode` `type`/`paste` are both supported by
   the native injector. Stop the managed runtime explicitly from the controller.
 - **What a headless server needs:** a working microphone (`wd devices` and `wd devices test "<name>"` to verify
@@ -898,11 +883,11 @@ External writers must also be stopped before maintenance.
 - `[coord]` shows `Idle-->Recording` but no `[dispatch]
   session_start emitted` → sink mutex poison / listener dropped.
 
-## CLI flags
+## Terminal commands
 
-Passed after the Rust controller (`wd run -- ...`):
+### Options for `wd run`
 
-| Flag | Default | Values | Effect |
+| Option | Default | Values | Effect |
 |---|---|---|---|
 | `--key` | `$VOICEPI_KEY` or `pause` | native key name, or chord `a+b` | Hold-to-talk key. `pause` is the default. Use a common trigger (`pause`, `f1`–`f12`, `space`, `esc`, `tab`, `enter`) with generic `ctrl`, `shift`, `alt`, `cmd`, or `win`; the UI warns about fallback and unsupported names. |
 | `--model NAME` | `$VOICEPI_MODEL` | see `VOICEPI_MODEL` | Whisper model for this run. |
@@ -910,25 +895,29 @@ Passed after the Rust controller (`wd run -- ...`):
 | `--autodetect` | off | — | Force language auto-detect (overrides `--lang`/`VOICEPI_LANG`). |
 | `--prompt TEXT` | `$VOICEPI_INITIAL_PROMPT` | free text (~1024 chars), or `""` to disable | Domain-vocabulary hint seeded into Whisper's initial prompt for this run, e.g. `--prompt "Kubernetes, Proxmox, LiteLLM, ansible"`. Wins over `VOICEPI_INITIAL_PROMPT` / the saved `initial_prompt` setting and stays authoritative for the whole session (a live config reload won't override it). Pass `--prompt ""` to disable the hint for this run. |
 | `--device D` | `$VOICEPI_DEVICE` | `auto` \| `vulkan` \| `cuda` | Compute device for local STT. Whisper requires a Vulkan-capable build; `cuda` selects the in-process Nemotron CUDA runtime where its platform asset exists. The legacy `cpu` value is still recognized but is rejected for local transcription, with a message explaining the GPU requirement. |
-| `--type` | `$VOICEPI_INJECT_MODE` or off | — | Force direct keyboard typing on X11/Windows. (Wayland always uses direct evdev keycodes regardless.) |
+| `--type` | `$VOICEPI_INJECT_MODE` or off | — | Type the transcript instead of pasting it. Wayland uses an available typing helper. |
 | `--paste` | `$VOICEPI_INJECT_MODE` or off | — | Force native clipboard paste: copies text to the system clipboard, then sends the platform paste shortcut (Ctrl+V or Ctrl+Shift+V for terminals). Wayland uses the configured native helper chain; Windows and X11 use their native injection backends. If the previous clipboard could be read, it is restored after a short delay — but only when the clipboard still holds the injected text (your own copy in the meantime is never overwritten). On Windows a rich selection (HTML, RTF, images, Office data) is restored with all of its formats; a selection that cannot be saved (private or GDI-object formats, over 32 MiB) is left untouched, so paste fails and `auto` types instead. |
 | `--no-type` | `$VOICEPI_INJECT_MODE` or off | — | Print the transcription only, don't inject (testing). |
 | `--json` | `$VOICEPI_JSON` or off | — | Also print one structured JSON event per accepted utterance. |
+
+### Other commands
+
+| Command | Default | Input | Effect |
+|---|---|---|---|
 | `wd doctor` | off | — | Run Linux/Wayland health checks and exit before loading Whisper. |
 | `wd setup` | off | — | Rust-native interactive config wizard (no model load): derives defaults, choices, and numeric bounds from the shared schema, writes `config.json`, and prints PowerShell/bash env-lines. |
 | `wd export-config` | off | — | Rust-native effective-config export (`config.json` + environment precedence) as a JSON blob plus correctly quoted PowerShell/bash lines. All supported credential environment variables are collected; credential-store lookup is limited to active cloud STT/post providers, so saved credentials for inactive providers are not enumerated. Values are redacted by default. |
-| `--include-secrets` | off | — | With `wd export-config`, emit every collected API key in full instead of `***`, including supported environment keys for inactive providers. |
+| `wd export-config --include-secrets` | off | — | Include collected API keys in the output. Do not use this option in a shared log. |
 | `wd model-capacity` | off | — | Show Vulkan memory and model fit estimates for Whisper. Ollama estimates use the separately reported NVIDIA memory. |
 | `wd transcribe-file PATH [--json]` | text | 16 kHz mono WAV | Rust-native one-shot transcription. Configured hosted STT works in every Rust-controller build; local Whisper requires a Vulkan-capable binary (`whisper-rs-vulkan`) and a suitable GPU. Applies the configured language, bounded prompt/dictionary terms, replacements, and post-processing; never falls back to another engine. MP3/M4A/stereo/other sample rates are rejected with an actionable `ffmpeg -i INPUT -ac 1 -ar 16000 OUTPUT.wav` conversion hint. |
 | `wd bench` | off | — | Run the golden benchmark corpus (`benchmark/corpus.json`) through the configured backend via the native Rust runner and print per-item JSONL plus one `[benchmark]` summary line. Same code path as the System tab's "Run benchmark" button. |
-| `--benchmark-corpus PATH` | off | manifest path | Corpus manifest path used by `--dictionary-build-from-corpus` (forwarded to the Rust `dictionary build-from-corpus` subcommand). |
+| `wd dictionary build-from-corpus --benchmark-corpus PATH` | bundled manifest | manifest path | Build dictionary suggestions from this corpus. Add `--apply` to save them. |
 | `wd calibrate-mic [SECONDS] [--device NAME] [--json]` | off | seconds, default `5` | Bounded microphone calibration using the configured device unless overridden. Prints pass/warn/fail audio diagnostics and recommended threshold settings. Requires a shipping build with `audio-capture`. |
 | `wd calibrate-file PATH [--json]` | off | 16 kHz mono WAV | File calibration using the same DSP and recommendation logic. Invalid, short, and silent inputs fail clearly. |
-| `--post-process-text TEXT` | off | text | Run the configured post-processor on text and exit. Useful for testing Ollama/OpenAI text cleanup without recording audio. |
 | `wd history list [N]` | off | count, default `10` | Print recent local dictation history entries from the Rust controller and exit. |
 | `wd history last` | off | — | Print the last local dictation transcript from the Rust controller and exit. |
-| `--history-copy-last` | off | — | Copy the last local dictation transcript to the clipboard and exit. |
-| `--history-reinject-last` | off | — | Paste the last local dictation transcript into the active window and exit. |
+| `wd history copy-last` | — | — | Copy the last transcript to the clipboard. |
+| `wd history reinject-last` | dry run | `--do-it` | Show what the command will do. Add `--do-it` to inject the text. |
 
 History list/last/search queries scan JSONL incrementally rather than loading
 the whole history file. Recent results retain at most 1000 rows and 8 MiB of
@@ -965,11 +954,11 @@ setx VOICEPI_INJECT_MODE auto
 One-off via terminal (the installer put the Rust controller on PATH):
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\WhisperDictate\whisper-dictate.exe" run --key ctrl_r --lang da --model large-v3 --device auto
+wd.exe run --key ctrl_r --lang da --model large-v3 --device auto
 ```
 
-Or make your **own** shortcut whose Target is
-`%LOCALAPPDATA%\Programs\WhisperDictate\whisper-dictate.exe run --key ctrl_r --lang da`
+For a shortcut with the default installation path, set **Target** to:
+`"%LOCALAPPDATA%\Programs\WhisperDictate\wd.exe" run --key ctrl_r --lang da`
 
 ### Optional external API backends
 
@@ -979,24 +968,19 @@ does not change your settings or send any audio. `VOICEPI_LOCAL_ONLY=1`
 continues to block incompatible remote routes. For OpenAI-compatible
 transcription, set an API key and switch the STT backend:
 
+Save the OpenAI key in **Settings > Speech**. For a headless session, use your secret manager to set `OPENAI_API_KEY`.
+
 ```powershell
-setx OPENAI_API_KEY "sk-..."
-setx VOICEPI_STT_BACKEND openai
-setx VOICEPI_STT_MODEL gpt-4o-mini-transcribe
+$env:VOICEPI_STT_BACKEND = "openai"
+$env:VOICEPI_STT_MODEL = "gpt-4o-mini-transcribe"
+wd run
 ```
 
 For Groq cloud transcription, use the Rust UI Speech tab: set
 `STT backend = openai`, set `Cloud STT provider = groq`, enter the API key, and
 click **Save API key**. The key is stored in the OS credential store when
 available and may also use the documented `api-keys.json` fallback, but it is
-never written to `config.json`. Equivalent terminal setup:
-
-```powershell
-setx GROQ_API_KEY "gsk_..."
-setx VOICEPI_STT_BACKEND openai
-setx VOICEPI_STT_BASE_URL https://api.groq.com/openai/v1
-setx VOICEPI_STT_MODEL whisper-large-v3-turbo
-```
+never written to `config.json`. For terminal use, see the Groq example in Recipe B.
 
 #### NVIDIA Nemotron keys and endpoints
 
@@ -1108,13 +1092,14 @@ local container indicates Docker/WSL2 GPU setup instead. See
 [`STT_BACKENDS.md`](STT_BACKENDS.md#nemotron-credential-and-startup-errors)
 for a short troubleshooting checklist.
 
-For external text cleanup after local STT/dictionary replacements, set:
+For hosted text cleanup, save the post-processing key in Settings or supply `VOICEPI_POST_API_KEY` through your secret manager.
+For a single PowerShell session, use:
 
 ```powershell
-setx OPENAI_API_KEY "sk-..."
-setx VOICEPI_POST_PROCESSOR openai
-setx VOICEPI_POST_MODEL gpt-4o-mini
-setx VOICEPI_POST_MODE clean
+$env:VOICEPI_POST_PROCESSOR = "openai"
+$env:VOICEPI_POST_MODEL = "gpt-4o-mini"
+$env:VOICEPI_POST_MODE = "clean"
+wd run
 ```
 
 Use `VOICEPI_STT_BASE_URL` and `VOICEPI_POST_BASE_URL` for compatible endpoints
@@ -1168,20 +1153,9 @@ scripts/linux/install-rust-ui.sh
 wd ui
 ```
 
-The Rust UI edits `%APPDATA%\WhisperDictate\config.json`, can create/open the
-dictionary file, previews dictionary prompt terms, and restarts its managed
-dictation process when restart-only settings change. A running standalone
-dictation process also applies live-safe changes on the next record start/stop:
-language, inject mode, dictionary, audio thresholds, prompt, JSON/metrics
-and the native diagnostic log level. Backend, model, device, compute type and hotkey are
-restart-only.
-
-To signal a manual reload without the UI:
-
-```powershell
-Set-Content "$env:APPDATA\WhisperDictate\config.reload" `
-  ([DateTimeOffset]::Now.ToUnixTimeMilliseconds())
-```
+Save changes in Settings or in the selected `config.json` file.
+The running session reads live settings at recording boundaries. You do not need a separate reload file.
+For settings marked **Restart**, use the runtime restart control or restart your terminal session.
 
 ### Custom dictionary
 
@@ -1223,29 +1197,22 @@ apply them to the configured dictionary when they look correct.
 
 ### Benchmark corpus
 
-The **System** tab's **Run benchmark** button runs a "golden corpus" of
-reference sentences through your currently-configured backend and reports a
-concise `[benchmark] …` summary (pass count + average WER/CER) in the runtime
-log. It needs no arguments.
+Before you select **Run benchmark** in **System**, check your speech and post-processing endpoints.
+A hosted speech provider receives each available recording. A remote post-processor can receive the transcript.
+The runtime log reports the pass count and average word and character error rates.
 
 **Where the manifest is found.** The corpus _manifest_ (`corpus.json`, the
 reference text + technical terms — no audio) is resolved in this order:
 
-1. an explicit `--benchmark-corpus PATH` argument, if you pass one;
-2. `<app-root>/benchmark/corpus.json` — the dev-checkout layout, and the file
-   the installer/ZIP now ship, so the button works out of the box;
-3. `%APPDATA%\WhisperDictate\benchmark\corpus.json` on Windows or
-   `${XDG_CONFIG_HOME:-~/.config}/whisper-dictate/benchmark/corpus.json`
-   elsewhere — a manifest you manage yourself that survives reinstalls.
+1. `<app-root>/benchmark/corpus.json` in a checkout or installation.
+2. `%APPDATA%\WhisperDictate\benchmark\corpus.json` on Windows, or `${XDG_CONFIG_HOME:-~/.config}/whisper-dictate/benchmark/corpus.json` on Linux.
 
 If no corpus is found anywhere, the log shows one clear line
 (`[benchmark] no corpus manifest found (looked: …) — see docs`) and the run
 ends cleanly — the button never silently does nothing.
 
-**Audio recordings are yours and stay local.** The manifest references one audio
-recording per item, but those `.wav` files are _not_ shipped (they are
-user-local and gitignored). For each item, the benchmark runner first looks for the
-recording next to the manifest, then falls back to the per-user audio dir:
+**Recording storage.** The release includes the manifest, not the recordings.
+For each item, the benchmark first checks next to the manifest. It then checks your audio folder:
 
 - Windows: `%APPDATA%\WhisperDictate\benchmark\audio\<id>.wav`
 - Linux/macOS: `${XDG_CONFIG_HOME:-~/.config}/whisper-dictate/benchmark/audio/<id>.wav`
@@ -1347,8 +1314,7 @@ Revert language to auto: `setx VOICEPI_LANG ""` then restart, or pass
 
 ### Linux — Homebrew
 
-The `whisper-dictate` command is on PATH. Persist env in `~/.profile` /
-`~/.bashrc`:
+Homebrew installs `wd`. To set the language for future login shells, add it to `~/.profile`:
 
 ```bash
 echo 'export VOICEPI_LANG=da'        >> ~/.profile
@@ -1380,10 +1346,8 @@ VOICEPI_LANG=da \
   nix run github:FactusConsulting/whisper-dictate -- run --key shift_r+ctrl_r --lang da
 ```
 
-NixOS module — set env in the service/user environment (e.g.
-`environment.sessionVariables.VOICEPI_LANG = "da";`) and the wrapper inherits
-it. `VOICEPI_XKB_LAYOUT` is auto-derived from `--lang`/the session layout; the
-module already wires up ydotool/uinput for Wayland.
+For the NixOS module, use `environment.sessionVariables` for settings that must reach the user session.
+Set `VOICEPI_XKB_LAYOUT` to the keyboard layout when using keycode-based typing. The module configures `ydotool` and `/dev/uinput`.
 
 ## GPU memory sizing for local Whisper
 
@@ -1394,7 +1358,8 @@ different adapters does not add up. These are estimates, not guarantees:
 |---|---:|
 | Whisper Turbo (`large-v3-turbo`) | 2.75 GiB |
 | Whisper Quality (`large-v3`) | 4.25 GiB |
-| Edda (~3.1 GB GGML file) | 4.25 GiB |
+| Danish Turbo (`edda-v0.2`) | 2.75 GiB |
+| Danish Quality (`edda-v0.2-large`) | 4.25 GiB |
 
 Other custom GGML files are estimated from their file size. The Speech tab
 uses total GPU memory for model availability. After saving the model, check the
