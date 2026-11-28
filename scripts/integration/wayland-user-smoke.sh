@@ -452,14 +452,18 @@ if command -v jq >/dev/null; then
             jq -e '.devices | (type == "array") and
                 all(.[]; (.name | test("(^null$| \\[null\\]$|^Discard all samples)"; "i") | not))' \
                 <<<"$device_list" >/dev/null; then
-        ok "the microphone list excludes ALSA's silent null source"
+        if jq -e '.devices | length == 0' <<<"$device_list" >/dev/null; then
+            warn "no microphone listed; cannot verify a working input"
+        else
+            ok "the microphone list excludes ALSA's silent null source"
+        fi
     else
         bad "device listing failed or exposed ALSA null as a microphone"
     fi
 else
     warn "jq is missing; skipping the microphone list check"
 fi
-warn "With a real microphone, check that the bars move while you speak and go dark after release. Check that the final dictation card shows mic quality and SNR."
+warn "With a microphone, check that the bars move during speech and clear after release. Check the mic assessment in Minimal and the SNR in Diagnostic."
 
 # --------------------------------------------------------------------------
 # GGML tiny-fixture resolution — for `self-test whisper-load` ONLY.

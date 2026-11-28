@@ -19,6 +19,7 @@ if ! jq -s -e --argjson status "$status" '
        .succeeded == false and .frames_captured == 0 and
        .samples_captured == 0 and .sample_rate == 0 and
        (.error == "open capture: no default input device available" or
+        (.error | startswith("open capture: no default input device available: ")) or
         .error == "open capture: supported_input_configs: The requested audio device is not available. It may have been disconnected.")
      else false end))
 ' "$report" >/dev/null; then

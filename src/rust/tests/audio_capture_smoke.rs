@@ -36,6 +36,7 @@ fn audio_smoke_accepts_success_and_only_explicit_missing_hardware() {
     missing["sample_rate"] = json!(0);
     for error in [
         "open capture: no default input device available",
+        "open capture: no default input device available: the advertised default input device cannot be opened for capture and none of the 1 enumerated input device(s) could be opened either",
         "open capture: supported_input_configs: The requested audio device is not available. It may have been disconnected.",
     ] {
         missing["error"] = json!(error);
@@ -84,6 +85,27 @@ fn audio_smoke_missing_executable_is_not_a_hardware_skip() {
     let output = Command::new("bash")
         .arg(common::repo_root().join("scripts/integration/audio-capture-smoke.sh"))
         .arg(dir.path().join("missing-wd"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+}
+
+#[test]
+fn missing_hardware_cannot_excuse_a_failed_synthetic_source() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = dir.path().join("wd");
+    let missing = json!({
+        "kind": "audio_capture_self_test", "requested_duration_ms": 500,
+        "succeeded": false, "frames_captured": 0, "samples_captured": 0, "sample_rate": 0,
+        "error": "open capture: no default input device available"
+    });
+    std::fs::write(&fixture, format!("#!/bin/sh\necho '{missing}'\nexit 1\n")).unwrap();
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let output = Command::new("bash")
+        .arg(common::repo_root().join("scripts/integration/audio-capture-smoke.sh"))
+        .arg(fixture)
         .output()
         .unwrap();
     assert!(!output.status.success());
