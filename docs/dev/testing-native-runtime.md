@@ -5,15 +5,14 @@ toolchain and the platform tools listed below.
 
 ## Automated checks
 
-Run the Linux developer gate from the checkout:
+Run the Linux developer gate from PowerShell at the checkout root. See [Building from source](BUILDING.md#dev-container) for prerequisites.
 
 ```powershell
-pwsh scripts/dev/dev-check.ps1
+pwsh -NoProfile -File scripts/dev/dev-check.ps1
 ```
 
-The gate lints with `ui-egui-glow`, runs one shipping `cargo nextest` suite
-(including repository policy), and runs CLI smokes against the `wd` built by
-nextest.
+The gate runs Clippy on all shipping targets with warnings denied and default features disabled.
+It runs the shipping nextest suite, including repository policy tests. The CLI smoke checks use the `wd` binary from nextest.
 Nextest does not run doctests, so the gate runs shipping doctests separately.
 It does not build a separate optimized binary.
 
@@ -21,19 +20,18 @@ CI runs one full shipping test suite per operating system. Windows runs
 nextest directly, including the native GUI smoke and its exclusive nextest
 resource reservation. Linux runs nextest through `cargo llvm-cov` to produce
 the coverage report. The shipping cells reuse those built `wd` binaries for
-`--help`, `--version`, and `config path`. Linux shipping runs rustfmt once;
-Windows shipping also runs the release-script fixture. The required `smoke`
-contexts report the result of the Rust feature matrix without compiling
-anything separately. The required `unit` job owns repository-policy tests
-and doctests.
+`--help`, `--version`, and `config path`. Linux shipping runs rustfmt once.
+Windows shipping also runs the release-script fixture. The required `smoke` contexts report the matrix result without a separate build.
+The required `unit` job runs repository policy tests and doctests.
+When documentation changes skip the shipping suite, `unit` also runs `linux_install_docs`.
 
-The `clippy-glow` cell lints on both operating systems; the Linux invocation
-also produces the lint report. On pull requests, the `features` cell checks
-all targets with default features and with each supported partial feature set:
-`rust-hotkeys`, `audio-capture`, `rust-hotkeys,rust-injection`, and
-`whisper-rs-local,audio-capture,rust-injection`. It runs focused default-only
-regressions on both operating systems and a partial-set regression on Linux.
-These checks exercise feature gates without building a second full test suite.
+The `clippy-shipping` cell lints all targets with warnings denied and default features disabled.
+Linux checks `shipping` and produces the Sonar report. Windows checks `shipping-vulkan` with the release Vulkan SDK, x64 MSVC, and Ninja.
+
+On pull requests, the `features` cell runs Clippy on all default targets and checks each partial feature set:
+`rust-hotkeys`, `audio-capture`, `rust-hotkeys,rust-injection`, and `whisper-rs-local,audio-capture,rust-injection`.
+On both operating systems it runs default-only tests, including the `cli_worker` check for `wd run --help`.
+Linux also runs a partial-set regression. These checks do not repeat the full shipping suite.
 
 Optimized builds cover different risks. The Windows release build validates
 release CLI output and injection idempotency on Rust-relevant pull requests

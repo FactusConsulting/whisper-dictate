@@ -17,11 +17,10 @@
 ## Validation Commands
 
 - Before every signed push, run `pwsh -NoProfile -File scripts/dev/dev-check.ps1`.
-  This checks formatting and runs Clippy with the `ui-egui-glow` profile and
-  warnings denied. It runs nextest (including `repository_policy`) and
-  doctests with the locked `shipping` profile and default features disabled,
-  then runs `wd --help`, `wd --version`, and `wd config path` on the binary
-  built by nextest. PR CI covers alternate Cargo feature sets,
+  This checks formatting. It runs Clippy, nextest (including `repository_policy`),
+  and doctests with the locked `shipping` features and default features disabled.
+  Clippy treats warnings as errors. The script checks `wd --help`, `wd --version`,
+  and `wd config path` with the binary from the test build. PR CI covers alternate Cargo feature sets,
   profile-specific regressions, and Windows-only behavior.
 - The script uses the Linux devcontainer image through Rancher Desktop's
   Docker `default` context. Start Rancher Desktop with its Docker engine

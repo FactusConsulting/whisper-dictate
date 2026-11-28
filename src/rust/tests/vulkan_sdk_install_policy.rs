@@ -145,3 +145,38 @@ fn vulkan_sdk_installer_is_checksum_verified_from_the_mirror_first() {
         "the installer must only run after its SHA-256 matched"
     );
 }
+
+#[test]
+fn native_windows_clippy_uses_the_release_sdk_and_msvc_before_compiling() {
+    let release = read_repo(WORKFLOW);
+    let tests = read_repo(".github/workflows/test.yml");
+    for key in [
+        "VULKAN_SDK_VERSION",
+        "VULKAN_SDK_SHA256",
+        "VULKAN_SDK_MIRROR_URL",
+    ] {
+        assert_eq!(env_value(&tests, key), env_value(&release, key), "{key}");
+    }
+    let (msvc_at, msvc) = step(&tests, "Set up MSVC for Vulkan Clippy");
+    let (sdk_at, sdk) = step(&tests, "Install the Vulkan SDK for Clippy");
+    let (clippy_at, clippy) = step(&tests, "Rust Clippy");
+    assert!(msvc_at < clippy_at && sdk_at < clippy_at);
+    let gate = clippy
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("if:"))
+        .expect("Windows Clippy gate");
+    for body in [&msvc, &sdk, &clippy] {
+        assert!(body.lines().any(|line| line.trim() == gate));
+        assert!(!body.contains("continue-on-error"));
+    }
+    assert!(msvc.contains("uses: ilammy/msvc-dev-cmd@") && msvc.contains("arch: x64"));
+    assert!(sdk.contains(SCRIPT));
+    for arg in [
+        "-Version $env:VULKAN_SDK_VERSION",
+        "-Sha256 $env:VULKAN_SDK_SHA256",
+        "-MirrorUrl $env:VULKAN_SDK_MIRROR_URL",
+    ] {
+        assert!(sdk.contains(arg), "SDK install lacks {arg}");
+    }
+}

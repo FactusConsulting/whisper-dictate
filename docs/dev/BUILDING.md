@@ -41,14 +41,16 @@ devcontainer up --workspace-folder .
 devcontainer exec --workspace-folder . cargo test --manifest-path src/rust/Cargo.toml
 ```
 
-On the repository's Windows development machines, run the local shipping gate:
+On Windows, start Rancher Desktop with the Moby engine enabled. Open PowerShell at the checkout root.
+Make sure `git` and `docker` are on `PATH`. Run the full Linux shipping gate:
 
 ```powershell
 pwsh -NoProfile -File scripts/dev/dev-check.ps1
 ```
 
-The script uses Rancher Desktop's Docker `default` context. It checks Rust formatting and runs Clippy with `ui-egui-glow`.
-It runs nextest, repository policy tests, and doctests with the locked `shipping` profile.
+The script uses the Docker `default` context. The first run needs network access for the image, Rust toolchain, and dependencies.
+The script checks Rust formatting. It runs Clippy on all targets with warnings denied, then runs nextest and doctests.
+All three Cargo checks use the locked `shipping` profile with default features disabled. Nextest includes the repository policy tests.
 It checks `wd --help`, `wd --version`, and `wd config path` with the binary from the test build.
 
 Build state lives in Docker named volumes rather than on the 9p bind mount:

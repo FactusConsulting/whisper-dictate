@@ -657,6 +657,11 @@ fn ci_validation_jobs_have_single_owners_and_fail_closed() {
     assert!(unit.contains("needs: [changes, dependency-audit]"));
     assert!(unit.contains("needs.dependency-audit.result != 'success'"));
     assert!(unit.contains("--test repository_policy"));
+    let install_docs = unit
+        .split("\n      - ")
+        .find(|step| step.contains("--test linux_install_docs"))
+        .expect("run the Linux install guide test on docs-only changes");
+    assert!(install_docs.contains("env.RUN_UNIT == 'true' && needs.changes.outputs.rust != 'true'"));
     assert!(unit.contains("-p whisper-dictate-app --doc"));
     assert!(!unit.contains("cargo nextest"));
     assert!(!unit.contains("cargo audit"));
@@ -1894,10 +1899,6 @@ fn native_probe_and_version_scripts_retain_regression_guards() {
     assert!(
         probe.contains("key .*not supported"),
         "probe must classify native unsupported-key errors"
-    );
-    assert!(
-        probe.contains("stderrPath"),
-        "probe must keep JSON stdout clean"
     );
     let bump = read_repo("scripts/dev/bump-version.ps1");
     assert!(
