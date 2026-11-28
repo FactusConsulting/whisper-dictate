@@ -328,6 +328,39 @@ fn run_one_item_success_populates_scoring_and_elapsed() {
     assert_eq!(map["text"].as_str(), Some("hello world"));
 }
 
+#[test]
+fn run_one_item_reports_the_cause_of_a_measured_transcription_failure() {
+    struct FailingBackend;
+    impl AnyTranscribeBackend for FailingBackend {
+        fn transcribe(&self, pcm: &[f32], _: u32) -> Result<TranscribeResult, TranscribeError> {
+            let metrics = crate::audio_dsp::capture_metrics(pcm, &Default::default());
+            Err(TranscribeError::Backend("model unavailable".into()).with_audio(metrics))
+        }
+
+        fn apply_item_language(&self, _: Option<&str>) {}
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let audio = tiny_wav(tmp.path(), "greet.wav");
+    let event = run_one_item(
+        &item("greet", "hello world", audio.clone()),
+        &audio,
+        &FailingBackend,
+        &BackendSpec {
+            raw: "openai".into(),
+            backend: "openai".into(),
+            model: None,
+        },
+        &empty_dictionary(),
+        &passthrough_post(),
+    );
+    assert_eq!(event["benchmark_success"], false);
+    assert_eq!(
+        event["benchmark_error"],
+        "transcribe failed: transcribe backend error: model unavailable"
+    );
+}
+
 /// A cloud backend may leave `raw_text` empty; the runner falls back to the
 /// transcript so benchmark rows retain the recognized text.
 #[test]
