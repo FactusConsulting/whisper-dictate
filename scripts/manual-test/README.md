@@ -109,25 +109,10 @@ Check that the native runtime can read a saved key after you close the app.
    # `post_processor=groq`/`openai` in config and save through the UI.
    ```
 
-   **Switch STT off the now-keyless cloud provider before dictating**.
-   Deleting the STT credential above makes `cloud_stt_missing_api_key()`
-   true whenever `stt_backend == "openai"` and the provider is not
-   `Custom`, and `start_runtime` returns BEFORE launching the worker in
-   that case. The tester would then be unable to produce the step-4
-   utterance at all, so the release gate could never be completed as
-   written. Do ONE of:
+   **Select a working STT backend before you dictate.** The worker cannot start if the selected hosted provider requires the deleted key.
 
-   - **Preferred** — Settings -> Speech -> set the STT backend to
-     **local Whisper** (`stt_backend` = `whisper` -- `local` is NOT a
-     valid value: `AppSettings::validate` accepts only `whisper` and
-     `openai` via `validate_choice("stt_backend", ...)`, and the UI's
-     "Local Whisper" option stores `whisper`, so a tester who writes
-     `local` gets a config that fails validation instead of the working
-     backend the step-4 utterance needs). Local STT needs no
-     credential, so `cloud_stt_missing_api_key()` is false and the
-     worker starts; the post-processor still exercises the
-     `post-api-key:<provider>` lookup, which is the ONLY thing this
-     step is measuring.
+   - In **Settings > Speech**, select **local Whisper** (`stt_backend = whisper`) if a local model is available.
+     Local Whisper does not need an STT key. Leave the post-processing provider unchanged.
    - **Or** — keep cloud STT but point it at a DIFFERENT provider whose
      STT credential is still saved (e.g. delete `stt-api-key:groq` and
      leave `stt-api-key:openai` in place while post-processing uses

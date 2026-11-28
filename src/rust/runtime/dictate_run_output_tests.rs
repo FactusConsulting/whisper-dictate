@@ -3,6 +3,39 @@
 use super::*;
 
 #[test]
+fn plain_output_omits_meter_ticks_but_json_keeps_each_reading() {
+    let mut plain = Vec::new();
+    let mut json = Vec::new();
+    for (event, state, level) in [
+        ("audio", "recording", 0.25),
+        ("audio", "recording", 0.7),
+        ("audio", "recording_limit", 0.0),
+        ("utterance", "final", 0.0),
+    ] {
+        let packet = RuntimeEvent::Worker(WorkerEvent {
+            event: event.to_owned(),
+            state: Some(state.to_owned()),
+            payload: serde_json::json!({"event": event, "level": level}),
+        });
+        write_event(&mut plain, false, &packet).unwrap();
+        write_event(&mut json, true, &packet).unwrap();
+    }
+    let plain = String::from_utf8(plain).unwrap();
+    assert!(!plain.contains("Some(\"recording\")"));
+    assert!(plain.contains("recording_limit"));
+    assert!(plain.contains("utterance"));
+    let events = serde_json::Deserializer::from_slice(&json)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[0]["payload"]["level"], 0.25);
+    assert_eq!(events[1]["payload"]["level"], 0.7);
+    assert_eq!(events[2]["state"], "recording_limit");
+    assert_eq!(events[3]["event"], "utterance");
+}
+
+#[test]
 fn json_ready_line_is_structured_runtime_output() {
     let value: serde_json::Value =
         serde_json::from_str(&ready_line(true, "f9", "register-hotkey")).unwrap();

@@ -115,11 +115,6 @@ fn manual_test_readme_keeps_a_usable_stt_backend_after_deleting_the_credential()
          `cloud_stt_missing_api_key()` blocks `start_runtime`, so the tester \
          cannot produce the step-4 utterance."
     );
-    assert!(
-        readme.contains("cloud_stt_missing_api_key"),
-        "manual-test README must name `cloud_stt_missing_api_key` so the \
-         tester understands why the deletion strands a cloud STT backend."
-    );
     // The recording template must capture which escape hatch was used, so a
     // completed template proves the tester actually had a startable backend.
     assert!(

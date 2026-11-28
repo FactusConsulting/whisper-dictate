@@ -68,24 +68,39 @@ pub(super) fn emit_shutdown(json: bool, reason: &str) {
 
 #[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
 pub(super) fn emit_event(json: bool, event: &RuntimeEvent) {
+    write_event(&mut std::io::stdout().lock(), json, event).expect("write runtime event");
+}
+
+#[cfg(any(test, all(feature = "rust-hotkeys", feature = "rust-injection")))]
+fn write_event(
+    out: &mut impl std::io::Write,
+    json: bool,
+    event: &RuntimeEvent,
+) -> std::io::Result<()> {
     if json {
-        println!("{}", event_json_value(event));
+        writeln!(out, "{}", event_json_value(event))?;
     } else {
         match event {
-            RuntimeEvent::Worker(w) => println!(
+            RuntimeEvent::Worker(w)
+                if w.event == "audio" && w.state.as_deref() == Some("recording") =>
+            {
+                return Ok(());
+            }
+            RuntimeEvent::Worker(w) => writeln!(
+                out,
                 "{OUTPUT_PREFIX} worker event={} state={:?}",
                 w.event, w.state
             ),
             RuntimeEvent::Started { command, .. } => {
-                println!("{OUTPUT_PREFIX} started ({command})")
+                writeln!(out, "{OUTPUT_PREFIX} started ({command})")
             }
-            RuntimeEvent::Stdout(line) => println!("{OUTPUT_PREFIX} stdout: {line}"),
-            RuntimeEvent::Stderr(line) => println!("{OUTPUT_PREFIX} stderr: {line}"),
-            RuntimeEvent::Exited { code } => println!("{OUTPUT_PREFIX} exited (code={code:?})"),
-            RuntimeEvent::Error(msg) => println!("{OUTPUT_PREFIX} error: {msg}"),
-        }
+            RuntimeEvent::Stdout(line) => writeln!(out, "{OUTPUT_PREFIX} stdout: {line}"),
+            RuntimeEvent::Stderr(line) => writeln!(out, "{OUTPUT_PREFIX} stderr: {line}"),
+            RuntimeEvent::Exited { code } => writeln!(out, "{OUTPUT_PREFIX} exited (code={code:?})"),
+            RuntimeEvent::Error(msg) => writeln!(out, "{OUTPUT_PREFIX} error: {msg}"),
+        }?;
     }
-    flush_stdout();
+    out.flush()
 }
 
 #[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
