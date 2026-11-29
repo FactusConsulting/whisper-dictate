@@ -114,3 +114,48 @@ fn trailing_backend_id_reads_the_bracketed_suffix() {
     assert_eq!(trailing_backend_id("[x]"), None);
     assert_eq!(trailing_backend_id("Mic []"), None);
 }
+
+#[test]
+fn picker_entry_marks_system_default_routes() {
+    for label in [
+        "ALSA default input (currently PipeWire Media Server) [default]",
+        "PipeWire Sound Server [pipewire]",
+        "PulseAudio Sound Server [pulse]",
+        "sof-hda-dsp [sysdefault:CARD=sofhdadsp]",
+        "default",
+    ] {
+        assert_eq!(
+            alsa_picker_entry(label),
+            AlsaPickerEntry::SystemDefaultAlias,
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn picker_entry_keys_hardware_pcms_by_card_and_device() {
+    let dmic = AlsaPickerEntry::Pcm("card0".to_owned(), 6);
+    assert_eq!(
+        alsa_picker_entry("sof-hda-dsp: DMIC [hw:CARD=0,DEV=6]"),
+        dmic
+    );
+    assert_eq!(
+        alsa_picker_entry("sof-hda-dsp: DMIC [plughw:CARD=0,DEV=6]"),
+        dmic
+    );
+    assert_eq!(
+        alsa_picker_entry("sof-hda-dsp: DMIC [dsnoop:CARD=0,DEV=6]"),
+        dmic
+    );
+    assert_eq!(alsa_picker_entry("hw:0,6"), dmic);
+}
+
+#[test]
+fn picker_entry_leaves_other_labels_alone() {
+    assert_eq!(alsa_picker_entry("USB Mic"), AlsaPickerEntry::Other);
+    assert_eq!(
+        alsa_picker_entry("Headset [Realtek]"),
+        AlsaPickerEntry::Other
+    );
+    assert_eq!(alsa_picker_entry("Default Mic"), AlsaPickerEntry::Other);
+}

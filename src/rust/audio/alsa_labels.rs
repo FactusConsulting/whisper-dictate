@@ -105,6 +105,33 @@ pub(crate) fn is_alsa_pcm_id(id: &str) -> bool {
             .any(|p| id.len() > p.len() && id.starts_with(p))
 }
 
+/// How the microphone picker treats a published ALSA label.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AlsaPickerEntry {
+    /// A route to the system default input (`default`, `sysdefault`,
+    /// `pipewire`, `pulse`). The picker's "(System default)" entry
+    /// already covers it.
+    SystemDefaultAlias,
+    /// A hardware PCM, keyed by card and device. `hw:`, `plughw:` and
+    /// `dsnoop:` ids for the same key open the same microphone.
+    Pcm(String, u32),
+    /// Any other label.
+    Other,
+}
+
+/// Classify a published ALSA label for the picker.
+pub(crate) fn alsa_picker_entry(label: &str) -> AlsaPickerEntry {
+    let id = trailing_backend_id(label).unwrap_or(label.trim());
+    let plugin = id.split_once(':').map_or(id, |(plugin, _)| plugin);
+    if matches!(plugin, "default" | "sysdefault" | "pipewire" | "pulse") {
+        return AlsaPickerEntry::SystemDefaultAlias;
+    }
+    match card_and_device(id) {
+        Some((card, dev)) if is_alsa_pcm_id(id) => AlsaPickerEntry::Pcm(card, dev),
+        _ => AlsaPickerEntry::Other,
+    }
+}
+
 /// Read the kernel's name for an ALSA capture PCM. Returns `None` when the
 /// id has no card and device, or the proc file is missing.
 #[cfg(target_os = "linux")]

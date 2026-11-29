@@ -6,6 +6,7 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use super::directsound::{append_extra_named_devices, directsound_capture_names};
 use super::gate::{current_backend_is_rust, enumeration_flow, should_publish_device};
 use super::DeviceInfo;
+use crate::audio::alsa_labels::{alsa_picker_entry, AlsaPickerEntry};
 
 /// Walk every cpal host (default first), enumerate input devices on each, and
 /// merge them into a single list de-duplicated by name. The default host's
@@ -127,6 +128,7 @@ pub(crate) fn append_host_devices(
     seen_names: &mut Vec<String>,
 ) {
     let is_alsa = crate::audio::hosts::is_alsa_host(host.id());
+    let mut seen_alsa_pcms: Vec<(String, u32)> = Vec::new();
     let iter = match host.input_devices() {
         Ok(iter) => iter,
         Err(err) => {
@@ -175,6 +177,24 @@ pub(crate) fn append_host_devices(
         if is_alsa && crate::audio::hosts::is_null_pcm(&name) {
             continue;
         }
+        // ALSA lists the system default under several aliases and every
+        // microphone under several plugins (hw, plughw, dsnoop). The picker
+        // shows "(System default)" plus one entry per microphone.
+        let alsa_pcm = if is_alsa {
+            match alsa_picker_entry(&name) {
+                AlsaPickerEntry::SystemDefaultAlias => continue,
+                AlsaPickerEntry::Pcm(card, dev) => Some((card, dev)),
+                AlsaPickerEntry::Other => None,
+            }
+        } else {
+            None
+        };
+        if alsa_pcm
+            .as_ref()
+            .is_some_and(|key| seen_alsa_pcms.contains(key))
+        {
+            continue;
+        }
         // De-duplicate across hosts BY NAME. On Windows the default host
         // (WASAPI) already collapses host-API duplication, but cross-host
         // enumeration can re-introduce the same physical mic (e.g. ALSA
@@ -211,6 +231,7 @@ pub(crate) fn append_host_devices(
         }
         seen_names.push(name);
         out.push(info);
+        seen_alsa_pcms.extend(alsa_pcm);
         if !is_default_host {
             *next_synthetic_index += 1;
         }
