@@ -6,7 +6,6 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use super::directsound::{append_extra_named_devices, directsound_capture_names};
 use super::gate::{current_backend_is_rust, enumeration_flow, should_publish_device};
 use super::DeviceInfo;
-use crate::audio::alsa_labels::{alsa_picker_entry, AlsaPickerEntry};
 
 /// Walk every cpal host (default first), enumerate input devices on each, and
 /// merge them into a single list de-duplicated by name. The default host's
@@ -93,20 +92,6 @@ pub(crate) fn next_synthetic_from(devices: &[DeviceInfo]) -> usize {
     devices.iter().map(|d| d.index).max().map_or(0, |m| m + 1)
 }
 
-/// The default host's default input device, built directly from cpal. Used
-/// when the picker list hides the default entry (ALSA's `default` route
-/// is covered by the picker's "(System default)" option).
-pub(super) fn host_default_input() -> Option<DeviceInfo> {
-    let host = cpal::default_host();
-    let device = host.default_input_device()?;
-    let name = crate::audio::hosts::device_publish_name(&device);
-    if name.trim().is_empty() {
-        return None;
-    }
-    let index = default_input_index(&host).unwrap_or(0);
-    Some(build_device_info(index, &device, &name, true))
-}
-
 /// Look up the default input device's index inside the host's `input_devices()`
 /// enumeration. Returns `None` when the host has no default input OR the
 /// default can't be located by name in the device list (defensive against
@@ -142,7 +127,6 @@ pub(crate) fn append_host_devices(
     seen_names: &mut Vec<String>,
 ) {
     let is_alsa = crate::audio::hosts::is_alsa_host(host.id());
-    let mut seen_alsa_pcms: Vec<(String, u32)> = Vec::new();
     let iter = match host.input_devices() {
         Ok(iter) => iter,
         Err(err) => {
@@ -191,24 +175,6 @@ pub(crate) fn append_host_devices(
         if is_alsa && crate::audio::hosts::is_null_pcm(&name) {
             continue;
         }
-        // ALSA lists the system default under several aliases and every
-        // microphone under several plugins (hw, plughw, dsnoop). The picker
-        // shows "(System default)" plus one entry per microphone.
-        let alsa_pcm = if is_alsa {
-            match alsa_picker_entry(&name) {
-                AlsaPickerEntry::SystemDefaultAlias => continue,
-                AlsaPickerEntry::Pcm(card, dev) => Some((card, dev)),
-                AlsaPickerEntry::Other => None,
-            }
-        } else {
-            None
-        };
-        if alsa_pcm
-            .as_ref()
-            .is_some_and(|key| seen_alsa_pcms.contains(key))
-        {
-            continue;
-        }
         // De-duplicate across hosts BY NAME. On Windows the default host
         // (WASAPI) already collapses host-API duplication, but cross-host
         // enumeration can re-introduce the same physical mic (e.g. ALSA
@@ -245,7 +211,6 @@ pub(crate) fn append_host_devices(
         }
         seen_names.push(name);
         out.push(info);
-        seen_alsa_pcms.extend(alsa_pcm);
         if !is_default_host {
             *next_synthetic_index += 1;
         }
