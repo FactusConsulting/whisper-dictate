@@ -509,6 +509,22 @@ fn saved_alsa_label_resolves_by_backend_id_after_the_label_changes() {
 }
 
 #[test]
+fn bracketed_non_alsa_names_do_not_match_by_trailing_bracket() {
+    // Only ALSA-shaped ids take part in the backend-id pass: a saved
+    // "Headset [Realtek]" must not bind to another device that merely
+    // ends in the same bracket text.
+    let hosts = vec![names(&["Speakerphone [Realtek]"]), names(&["Mic [2]"])];
+    assert_eq!(
+        resolve_over_host_names(&hosts, "Headset [Realtek]", "WASAPI"),
+        SelectorOutcome::NotFound
+    );
+    assert_eq!(
+        resolve_over_host_names(&hosts, "Webcam [2]", "WASAPI"),
+        SelectorOutcome::NotFound
+    );
+}
+
+#[test]
 fn default_host_wins_when_both_hosts_have_the_same_exact_name() {
     // Ties on exact match resolve in preferred_host_order — the default
     // host (index 0) always wins the tie so users who never see a

@@ -73,12 +73,34 @@ pub(crate) fn parse_pcm_info_name(info: &str) -> Option<String> {
     field("name:").or_else(|| field("id:"))
 }
 
-/// The trailing `[backend-id]` of a published label, if present.
+/// The trailing `[backend-id]` of a published ALSA label, if present.
+/// Only ids shaped like ALSA PCM ids count (see [`is_alsa_pcm_id`]), so a
+/// device name that merely ends in brackets (`"Headset [Realtek]"`) is
+/// not treated as an id.
 pub(crate) fn trailing_backend_id(label: &str) -> Option<&str> {
     let inner = label.trim_end().strip_suffix(']')?;
     let start = inner.rfind(" [")?;
     let id = &inner[start + 2..];
-    (!id.is_empty()).then_some(id)
+    is_alsa_pcm_id(id).then_some(id)
+}
+
+/// Whether `id` has the shape of an ALSA PCM id: a well-known plugin name
+/// (`default`, `pipewire`, `pulse`, `sysdefault`, `null`) or
+/// `<plugin>:<args>` such as `hw:CARD=x,DEV=0`.
+pub(crate) fn is_alsa_pcm_id(id: &str) -> bool {
+    const BARE: [&str; 5] = ["default", "pipewire", "pulse", "sysdefault", "null"];
+    const PREFIXES: [&str; 6] = [
+        "hw:",
+        "plughw:",
+        "dsnoop:",
+        "sysdefault:",
+        "front:",
+        "default:",
+    ];
+    BARE.contains(&id)
+        || PREFIXES
+            .iter()
+            .any(|p| id.len() > p.len() && id.starts_with(p))
 }
 
 /// Read the kernel's name for an ALSA capture PCM. Returns `None` when the

@@ -103,7 +103,14 @@ fn trailing_backend_id_reads_the_bracketed_suffix() {
         trailing_backend_id("sof-hda-dsp: DMIC [hw:CARD=sofhdadsp,DEV=6]"),
         Some("hw:CARD=sofhdadsp,DEV=6")
     );
+    assert_eq!(
+        trailing_backend_id("ALSA default input [default]"),
+        Some("default")
+    );
     assert_eq!(trailing_backend_id("USB Mic"), None);
+    assert_eq!(trailing_backend_id("Headset [Realtek]"), None);
+    assert_eq!(trailing_backend_id("Mic [2]"), None);
+    assert_eq!(trailing_backend_id("Mic [hw:]"), None);
     assert_eq!(trailing_backend_id("[x]"), None);
     assert_eq!(trailing_backend_id("Mic []"), None);
 }
