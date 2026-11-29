@@ -37,6 +37,7 @@ pub(crate) fn alsa_label(display: &str, backend_id: &str, pcm_name: Option<&str>
 /// `"hw:CARD=sofhdadsp,DEV=6"` gives `("sofhdadsp", 6)` and `"hw:0,6"`
 /// gives `("card0", 6)`. The card part is the directory name under
 /// `/proc/asound`. Returns `None` for ids without a card and device.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn card_and_device(backend_id: &str) -> Option<(String, u32)> {
     let (_, args) = backend_id.split_once(':')?;
     let mut card = None;
@@ -63,6 +64,7 @@ pub(crate) fn card_and_device(backend_id: &str) -> Option<(String, u32)> {
 /// The PCM label from a `/proc/asound/<card>/pcm<N>c/info` file: the
 /// `name:` value, else the `id:` value. SOF drivers leave `name:` empty
 /// and mark ids with a trailing `(*)` (`"DMIC (*)"`), which is dropped.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn parse_pcm_info_name(info: &str) -> Option<String> {
     let field = |key: &str| {
         info.lines()
