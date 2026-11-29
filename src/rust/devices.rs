@@ -113,11 +113,13 @@ pub fn list_input_devices_for_ui_json_line() -> String {
 
 /// The host's default input device, if any. Returns the same `DeviceInfo`
 /// shape so the UI can render it identically to the picker entries. The
-/// `index` field reports the device's real position in [`list_input_devices`]
+/// `index` field reports the device's cpal-native index on the default host
 /// so callers comparing the two envelopes stay consistent.
 pub fn default_input_device() -> Option<DeviceInfo> {
     let list = list_input_devices();
-    list.into_iter().find(|d| d.default)
+    list.into_iter()
+        .find(|d| d.default)
+        .or_else(self::enumeration::host_default_input)
 }
 
 /// Find a device by name using the picker contract's precedence:

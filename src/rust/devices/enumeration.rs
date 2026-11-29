@@ -93,6 +93,20 @@ pub(crate) fn next_synthetic_from(devices: &[DeviceInfo]) -> usize {
     devices.iter().map(|d| d.index).max().map_or(0, |m| m + 1)
 }
 
+/// The default host's default input device, built directly from cpal. Used
+/// when the picker list hides the default entry (ALSA's `default` route
+/// is covered by the picker's "(System default)" option).
+pub(super) fn host_default_input() -> Option<DeviceInfo> {
+    let host = cpal::default_host();
+    let device = host.default_input_device()?;
+    let name = crate::audio::hosts::device_publish_name(&device);
+    if name.trim().is_empty() {
+        return None;
+    }
+    let index = default_input_index(&host).unwrap_or(0);
+    Some(build_device_info(index, &device, &name, true))
+}
+
 /// Look up the default input device's index inside the host's `input_devices()`
 /// enumeration. Returns `None` when the host has no default input OR the
 /// default can't be located by name in the device list (defensive against
