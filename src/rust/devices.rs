@@ -105,7 +105,9 @@ fn list_input_devices_with_directsound() -> Vec<DeviceInfo> {
 /// line with a trailing newline so appending to a log stream keeps the same
 /// shape a subprocess capture would have written.
 pub fn list_input_devices_for_ui_json_line() -> String {
-    let devices = list_input_devices_with_directsound();
+    let is_alsa = crate::audio::hosts::is_alsa_host(cpal::default_host().id());
+    let devices =
+        picker::hide_redundant_alsa_entries(list_input_devices_with_directsound(), is_alsa);
     let mut out = serde_json::to_string(&devices).unwrap_or_else(|_| "[]".to_owned());
     out.push('\n');
     out
@@ -143,6 +145,7 @@ mod directsound;
 mod enumeration;
 mod gate;
 mod lookup;
+mod picker;
 mod request;
 
 pub use self::directsound::directsound_capture_names_public;
