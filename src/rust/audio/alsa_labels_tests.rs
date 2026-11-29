@@ -159,3 +159,9 @@ fn picker_entry_leaves_other_labels_alone() {
     );
     assert_eq!(alsa_picker_entry("Default Mic"), AlsaPickerEntry::Other);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn canonical_card_dir_keeps_a_card_without_a_proc_link() {
+    assert_eq!(canonical_card_dir("no-such-card-xyz"), "no-such-card-xyz");
+}

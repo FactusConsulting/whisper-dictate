@@ -15,9 +15,15 @@ use crate::audio::alsa_labels::{alsa_picker_entry, AlsaPickerEntry};
 /// passed the same capture probe as the others, and capture resamples on
 /// its own, so a `hw` entry needs no `plughw` conversion. Labels are
 /// classified only on Linux (`is_alsa`), so other platforms are unchanged.
+///
+/// ALSA names a card by its id (`CARD=sofhdadsp`) and by its index
+/// (`CARD=0`). `card_dir` maps either form to one key, the card's
+/// directory under `/proc/asound` (`card0`), so both forms count as the
+/// same microphone.
 pub(super) fn hide_redundant_alsa_entries(
     devices: Vec<DeviceInfo>,
     is_alsa: bool,
+    card_dir: impl Fn(&str) -> String,
 ) -> Vec<DeviceInfo> {
     if !is_alsa {
         return devices;
@@ -28,7 +34,7 @@ pub(super) fn hide_redundant_alsa_entries(
         .filter(|device| match alsa_picker_entry(&device.name) {
             AlsaPickerEntry::SystemDefaultAlias => false,
             AlsaPickerEntry::Pcm(card, dev) => {
-                let key = (card, dev);
+                let key = (card_dir(&card), dev);
                 if seen.contains(&key) {
                     false
                 } else {

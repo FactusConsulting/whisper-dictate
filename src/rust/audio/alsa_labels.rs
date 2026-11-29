@@ -132,6 +132,22 @@ pub(crate) fn alsa_picker_entry(label: &str) -> AlsaPickerEntry {
     }
 }
 
+/// The `/proc/asound` directory of an ALSA card: `card0` for both
+/// `"card0"` and the card id `"sofhdadsp"`, which the kernel links to
+/// `card0`. Returns `card` unchanged when it is not a link.
+#[cfg(target_os = "linux")]
+pub(crate) fn canonical_card_dir(card: &str) -> String {
+    std::fs::read_link(format!("/proc/asound/{card}"))
+        .ok()
+        .and_then(|target| target.file_name()?.to_str().map(str::to_owned))
+        .unwrap_or_else(|| card.to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn canonical_card_dir(card: &str) -> String {
+    card.to_owned()
+}
+
 /// Read the kernel's name for an ALSA capture PCM. Returns `None` when the
 /// id has no card and device, or the proc file is missing.
 #[cfg(target_os = "linux")]
