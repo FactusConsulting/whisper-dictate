@@ -5,6 +5,7 @@
 //! already supplies the utterance boundaries, so the production path does not
 //! perform voice-activity detection or load a model before opening the mic.
 
+pub(crate) mod alsa_labels;
 pub(crate) mod bounded_queue;
 pub mod capture;
 pub(crate) mod device_pick;

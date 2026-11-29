@@ -322,23 +322,23 @@ pub(crate) fn is_null_pcm(name: &str) -> bool {
         || name.starts_with("Discard all samples")
 }
 
-/// Pure predicate behind [`device_publish_name`]: the display label gets
-/// a `[backend-id]` suffix only for ALSA devices whose backend id differs
-/// from the display. ALSA reports the same card description for every
-/// device on a card ("sof-hda-dsp, " covers the analog capture, the DMIC
-/// and the HDMI outputs alike), so unsuffixed names collide in the picker
-/// and a saved selector can never address a specific device; the backend
-/// id ("hw:0,6") disambiguates, and the resolver reaches it through the
-/// same substring rule the picker publishes with. Other hosts (WASAPI
+/// Pure predicate behind [`device_publish_name`]: ALSA devices get a
+/// readable label with a `[backend-id]` suffix (see
+/// [`super::alsa_labels::alsa_label`]). ALSA reports the same card
+/// description for every device on a card ("sof-hda-dsp, " covers the
+/// analog capture, the DMIC and the HDMI outputs alike), so the label
+/// names the PCM (`pcm_name`) and the backend id ("hw:0,6") keeps every
+/// entry unique and addressable by a saved selector. Other hosts (WASAPI
 /// endpoint ids, macOS core-audio ids) keep their display names so saved
 /// selectors survive.
 pub(crate) fn publish_name_with_backend_id(
     display: &str,
     backend_id: Option<&str>,
     is_alsa: bool,
+    pcm_name: Option<&str>,
 ) -> String {
     match (is_alsa, backend_id) {
-        (true, Some(id)) if id != display => format!("{display} [{id}]"),
+        (true, Some(id)) => super::alsa_labels::alsa_label(display, id, pcm_name),
         _ => display.to_owned(),
     }
 }
@@ -351,7 +351,15 @@ pub(crate) fn device_publish_name(device: &cpal::Device) -> String {
     use cpal::traits::DeviceTrait;
     let display = device.to_string();
     match device.id() {
-        Ok(id) => publish_name_with_backend_id(&display, Some(id.id()), is_alsa_host(id.host())),
+        Ok(id) => {
+            let is_alsa = is_alsa_host(id.host());
+            let pcm_name = if is_alsa {
+                super::alsa_labels::capture_pcm_name(id.id())
+            } else {
+                None
+            };
+            publish_name_with_backend_id(&display, Some(id.id()), is_alsa, pcm_name.as_deref())
+        }
         Err(_) => display,
     }
 }
@@ -630,6 +638,22 @@ pub(crate) fn resolve_over_host_names(
         for (h_idx, names) in hosts.iter().enumerate() {
             for (d_idx, name) in names.iter().enumerate() {
                 if name.to_lowercase() == needle_lower {
+                    return SelectorOutcome::Matched {
+                        host: h_idx,
+                        device: d_idx,
+                    };
+                }
+            }
+        }
+    }
+
+    // Pass 1b: same trailing `[backend-id]`. ALSA labels end with the
+    // backend id, so a saved label still resolves after the readable
+    // part of the label changes.
+    if let Some(needle_id) = super::alsa_labels::trailing_backend_id(trimmed) {
+        for (h_idx, names) in hosts.iter().enumerate() {
+            for (d_idx, name) in names.iter().enumerate() {
+                if super::alsa_labels::trailing_backend_id(name) == Some(needle_id) {
                     return SelectorOutcome::Matched {
                         host: h_idx,
                         device: d_idx,

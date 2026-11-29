@@ -126,22 +126,22 @@ fn publish_name_suffixes_only_alsa_devices_with_a_divergent_backend_id() {
     // capture, the DMIC and the HDMI outputs into one ambiguous entry,
     // and a saved selector could never address the DMIC.
     assert_eq!(
-        publish_name_with_backend_id("sof-hda-dsp, ", Some("hw:0,6"), true),
-        "sof-hda-dsp,  [hw:0,6]"
+        publish_name_with_backend_id("sof-hda-dsp, ", Some("hw:0,6"), true, Some("DMIC")),
+        "sof-hda-dsp: DMIC [hw:0,6]"
     );
     // The display already carries the id: no suffix.
     assert_eq!(
-        publish_name_with_backend_id("hw:0,6", Some("hw:0,6"), true),
+        publish_name_with_backend_id("hw:0,6", Some("hw:0,6"), true, None),
         "hw:0,6"
     );
     // Other hosts keep their display names so saved selectors survive.
     assert_eq!(
-        publish_name_with_backend_id("USB Mic", Some("{guid}"), false),
+        publish_name_with_backend_id("USB Mic", Some("{guid}"), false, Some("DMIC")),
         "USB Mic"
     );
     // A device without a backend id keeps its display name.
     assert_eq!(
-        publish_name_with_backend_id("USB Mic", None, true),
+        publish_name_with_backend_id("USB Mic", None, true, None),
         "USB Mic"
     );
 }
@@ -487,6 +487,24 @@ fn substring_pass_still_prefers_longest_across_hosts() {
         outcome,
         SelectorOutcome::Matched { host: 1, device: 0 },
         "longest substring match must win irrespective of host order"
+    );
+}
+
+#[test]
+fn saved_alsa_label_resolves_by_backend_id_after_the_label_changes() {
+    // A selector saved with an older label still reaches the same PCM
+    // through its trailing [backend-id], not a sibling on the same card.
+    let hosts = vec![names(&[
+        "sof-hda-dsp: HDA Analog [hw:CARD=sofhdadsp,DEV=0]",
+        "sof-hda-dsp: DMIC [hw:CARD=sofhdadsp,DEV=6]",
+    ])];
+    assert_eq!(
+        resolve_over_host_names(&hosts, "sof-hda-dsp,  [hw:CARD=sofhdadsp,DEV=6]", "ALSA"),
+        SelectorOutcome::Matched { host: 0, device: 1 }
+    );
+    assert_eq!(
+        resolve_over_host_names(&hosts, "Other [hw:CARD=sofhdadsp,DEV=7]", "ALSA"),
+        SelectorOutcome::NotFound
     );
 }
 
