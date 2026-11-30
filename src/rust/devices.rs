@@ -106,8 +106,11 @@ fn list_input_devices_with_directsound() -> Vec<DeviceInfo> {
 /// shape a subprocess capture would have written.
 pub fn list_input_devices_for_ui_json_line() -> String {
     let is_alsa = crate::audio::hosts::is_alsa_host(cpal::default_host().id());
-    let devices =
-        picker::hide_redundant_alsa_entries(list_input_devices_with_directsound(), is_alsa);
+    let devices = picker::hide_redundant_alsa_entries(
+        list_input_devices_with_directsound(),
+        is_alsa,
+        crate::audio::alsa_labels::canonical_card_dir,
+    );
     let mut out = serde_json::to_string(&devices).unwrap_or_else(|_| "[]".to_owned());
     out.push('\n');
     out
