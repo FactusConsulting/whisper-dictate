@@ -39,15 +39,13 @@ if (Test-Path -LiteralPath $zip) {
 
 New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $bundle 'shared\config') | Out-Null
-Copy-Item -LiteralPath (Join-Path $source 'shared\config\settings_schema.json') `
-    -Destination (Join-Path $bundle 'shared\config')
+Copy-Item -LiteralPath (Join-Path $source 'shared\config\settings_schema.json') -Destination (Join-Path $bundle 'shared\config')
 foreach ($name in @('README.md', 'LICENSE', 'VERSION')) {
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination $bundle
 }
 Copy-Item -LiteralPath (Join-Path $source 'docs') -Destination $bundle -Recurse
 New-Item -ItemType Directory -Force -Path (Join-Path $bundle 'assets') | Out-Null
-Copy-Item -LiteralPath (Join-Path $source 'assets\whisper-dictate.ico') `
-    -Destination (Join-Path $bundle 'assets')
+Copy-Item -LiteralPath (Join-Path $source 'assets\whisper-dictate.ico') -Destination (Join-Path $bundle 'assets')
 
 $releaseDir = Join-Path $source 'target\release'
 foreach ($binary in @('wd.exe', 'wd-gui.exe')) {
@@ -64,8 +62,7 @@ if ($LegacyOnnxRequired) {
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $bundle 'benchmark') | Out-Null
-Copy-Item -LiteralPath (Join-Path $source 'benchmark\corpus.json') `
-    -Destination (Join-Path $bundle 'benchmark')
+Copy-Item -LiteralPath (Join-Path $source 'benchmark\corpus.json') -Destination (Join-Path $bundle 'benchmark')
 Compress-Archive -Path $bundle -DestinationPath $zip -CompressionLevel Optimal
 
 if ($LegacyOnnxRequired) {
