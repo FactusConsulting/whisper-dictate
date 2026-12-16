@@ -273,7 +273,7 @@ fn themed_visuals(theme: UiThemeMode, palette: UiPalette) -> egui::Visuals {
     visuals.window_fill = palette.panel_bg;
     visuals.faint_bg_color = palette.surface_bg;
     visuals.extreme_bg_color = palette.bg;
-    visuals.code_bg_color = palette.bg;
+    visuals.code.bg_color = palette.bg;
     visuals.hyperlink_color = palette.accent_blue;
     visuals.warn_fg_color = palette.warn_text;
     visuals.error_fg_color = palette.error_text;
