@@ -138,14 +138,14 @@ ctrlc = "3.4"
 # 0.37, avoiding incompatible egui::Context values in the GUI startup path.
 # `clipboard` is required for `Context::copy_text` to reach the OS clipboard;
 # without it egui keeps copied text inside the app.
-eframe = { version = "0.37", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
   "accesskit",
   "clipboard",
   "default_fonts",
   "wayland",
   "x11",
 ] }
-egui_material_icons = "0.9.0"
+egui_material_icons = "0.10.0"
 regex = "1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -289,7 +289,7 @@ litrs = "1.0"
 # GitHub's general Windows test runners expose no OpenGL context. Keep the
 # native minimized-viewport smoke independent of the shipped glow renderer by
 # giving test builds eframe's WGPU/WARP backend as a headless-safe option.
-eframe = { version = "0.37", default-features = false, features = ["wgpu"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
 
 # Windows intermittently denies rustc access while finalizing incremental cache
 # directories, which turns clean builds/tests into noisy warnings. Full rebuilds
