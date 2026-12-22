@@ -17,6 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         pkg-config \
         jq \
         libdbus-1-dev \
+        dbus-daemon \
+        xvfb \
         libwayland-dev \
         libx11-dev \
         libxcb-render0-dev \

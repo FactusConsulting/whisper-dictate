@@ -84,6 +84,76 @@ fn cloud_variant_delegates_to_cloud_backend() {
     ));
 }
 
+fn live_backend(key: &str) -> ProductionTranscribeBackend<StubLocal> {
+    let config = CloudTranscribeConfig {
+        base_url: crate::cloud_api::DEFAULT_OPENAI_BASE_URL.into(),
+        model: crate::cloud_api::OPENAI_LIVE_MODEL.into(),
+        api_key: key.into(),
+        timeout_ms: 5_000,
+        language: Some("da".into()),
+        prompt: None,
+    };
+    let backend = CloudTranscribeBackend::new_with_provider(config, "openai")
+        .with_runtime_activity(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            true,
+        )))
+        .with_static_prompt_terms(vec!["Øresund".into()]);
+    ProductionTranscribeBackend::Cloud(Box::new(backend))
+}
+
+#[test]
+fn missing_live_key_never_leaves_a_session_that_can_accept_audio() {
+    let backend = live_backend("");
+    let error = backend
+        .start_live(std::sync::Arc::new(|_| panic!("no preview expected")))
+        .unwrap_err();
+    assert!(error.to_string().contains("API key is missing"));
+    backend.push_live(&gate_passing_pcm());
+    backend.cancel_live();
+    let error = backend.transcribe(&gate_passing_pcm(), 16_000).unwrap_err();
+    assert!(error.to_string().contains("requires an active recording"));
+}
+
+#[test]
+fn live_release_returns_only_the_final_text_and_press_time_hints() {
+    use serde_json::json;
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    crate::realtime::loopback::with_peer(|peer| {
+        let backend = live_backend("fixture");
+        let (tx, rx) = mpsc::channel();
+        backend
+            .start_live(Arc::new(move |text| tx.send(text).unwrap()))
+            .unwrap();
+        let update = peer.receive();
+        let hints = &update["session"]["audio"]["input"]["transcription"];
+        assert_eq!(hints["languages"], json!(["da"]));
+        assert_eq!(hints["keywords"], json!(["Øresund"]));
+        let duplicate = backend
+            .start_live(Arc::new(|_| panic!("duplicate recording")))
+            .unwrap_err();
+        assert!(duplicate.to_string().contains("already active"));
+        let mut pcm = gate_passing_pcm();
+        pcm.pop(); // odd count: no fractional sample remains at release
+        backend.push_live(&pcm);
+        peer.send(json!({"type":"session.updated"}));
+        assert_eq!(peer.receive()["type"], "input_audio_buffer.append");
+        peer.send(
+            json!({"type":"conversation.item.input_audio_transcription.delta","delta":"udkast"}),
+        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "udkast");
+        backend.apply_profile_overrides(&[("lang".into(), "en".into())].into());
+        let release = std::thread::spawn(move || backend.transcribe(&pcm, 16_000));
+        assert_eq!(peer.receive()["type"], "input_audio_buffer.commit");
+        peer.send(json!({"type":"conversation.item.input_audio_transcription.completed","transcript":"Hej"}));
+        let result = release.join().unwrap().unwrap();
+        assert_eq!(result.text, "Hej");
+        assert_eq!(result.language, "da");
+        assert_eq!(result.dictionary_terms.unwrap().as_ref(), ["Øresund"]);
+    });
+}
+
 // ── select(): the in-process session's STT-backend choice ───────────────
 
 /// The cloud path must build the `Cloud` variant AND must NOT invoke the

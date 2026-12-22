@@ -145,6 +145,78 @@ fn runtime_stop_or_expired_deadline_rejects_even_a_buffered_result() {
     assert!(live.finish().unwrap_err().to_string().contains("timed out"));
 }
 
+fn record(preview: Preview) -> LiveSession {
+    LiveSession::start("local-test".into(), 5000, None, None, vec![], preview).unwrap()
+}
+
+#[test]
+fn a_long_unicode_preview_is_bounded_and_runtime_stop_never_commits_it() {
+    realtime::loopback::with_peer(|peer| {
+        let active = Arc::new(AtomicBool::new(true));
+        let (tx, preview) = mpsc::channel();
+        let live = record(Arc::new(move |text| tx.send(text).unwrap()))
+            .with_runtime_activity(Arc::clone(&active));
+        assert_eq!(peer.receive()["type"], "session.update");
+        peer.send(json!({"type":"session.updated"}));
+        live.push(&[0.5]);
+        assert_eq!(peer.receive()["type"], "input_audio_buffer.append");
+        let suffix = "Ø".repeat(crate::dictate::session::PREVIEW_TEXT_CHARS);
+        peer.send(json!({
+            "type":"conversation.item.input_audio_transcription.delta",
+            "delta":format!("old{suffix}")
+        }));
+        assert_eq!(
+            preview.recv_timeout(Duration::from_secs(5)).unwrap(),
+            suffix
+        );
+        active.store(false, Ordering::Release);
+        peer.expect_disconnect();
+        assert!(live.finish().unwrap_err().to_string().contains("cancelled"));
+    });
+}
+
+#[test]
+fn early_completion_does_not_inject_a_transcript_for_uncommitted_audio() {
+    realtime::loopback::with_peer(|peer| {
+        let live = record(Arc::new(drop));
+        live.push(&[0.5]);
+        assert_eq!(peer.receive()["type"], "session.update");
+        peer.send(json!({
+            "type":"conversation.item.input_audio_transcription.completed",
+            "transcript":"unrelated"
+        }));
+        assert!(live
+            .finish()
+            .unwrap_err()
+            .to_string()
+            .contains("early transcript"));
+        peer.expect_disconnect();
+    });
+}
+
+#[test]
+fn release_deadline_stops_a_stalled_setup_without_sending_recorded_audio() {
+    realtime::loopback::with_peer(|peer| {
+        let mut live = record(Arc::new(drop));
+        live.push(&[0.5]);
+        assert_eq!(peer.receive()["type"], "session.update");
+        live.timeout = STOP_POLL * 2;
+        assert!(live.finish().unwrap_err().to_string().contains("timed out"));
+        peer.expect_disconnect();
+    });
+}
+
+#[test]
+fn a_worker_exit_is_distinct_from_a_network_timeout() {
+    let (live, tx) = session();
+    drop(tx);
+    assert!(live
+        .finish()
+        .unwrap_err()
+        .to_string()
+        .contains("worker exited"));
+}
+
 #[test]
 fn failed_or_incomplete_events_cannot_promote_preview_text() {
     let mut stream = Stream {

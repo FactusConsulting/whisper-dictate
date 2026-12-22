@@ -192,9 +192,61 @@ impl Player {
     }
 }
 
+/// ALSA caches its configuration process-wide. Use a private default device
+/// in a child so other audio tests and the user's speakers are never involved.
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn with_null_device(test_name: &str, run: impl FnOnce()) {
+    const CHILD: &str = "WD_ALSA_NULL_TEST";
+    let config = "pcm.!default { type null }\n";
+    if std::env::var(CHILD).as_deref() == Ok(test_name) {
+        let path = std::env::var_os("ALSA_CONFIG_PATH").unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), config);
+        run();
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("alsa.conf");
+    std::fs::write(&path, config).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test_name, "--nocapture"])
+        .env(CHILD, test_name)
+        .env("ALSA_CONFIG_PATH", path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{output:?}"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn playback_drains_queued_audio_and_stop_interrupts_producers() {
+        with_null_device(
+            "speech_output::playback::tests::playback_drains_queued_audio_and_stop_interrupts_producers",
+            || {
+                let request = Request {
+                    stop: Arc::new(AtomicBool::new(false)),
+                    deadline: Instant::now() + Duration::from_secs(5),
+                };
+                let output = Output::open(&request).unwrap();
+                for _ in 0..3 {
+                    output.enqueue(vec![16; 960], &request).unwrap();
+                }
+                output.finish(&request).expect("device drained before timeout");
+
+                let output = Output::open(&request).unwrap();
+                output.enqueue(vec![16; 960], &request).unwrap();
+                request.stop.store(true, Ordering::Release);
+                assert_eq!(output.enqueue(vec![16; 960], &request), Err(super::super::CANCELLED));
+                assert_eq!(output.finish(&request), Err(super::super::CANCELLED));
+            },
+        );
+    }
 
     #[test]
     fn stereo_interpolation_survives_network_gaps_and_drains_only_at_eof() {

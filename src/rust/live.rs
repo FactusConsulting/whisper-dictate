@@ -77,6 +77,7 @@ impl LiveSession {
     ) -> Result<Self> {
         ensure!(!api_key.trim().is_empty(), "OpenAI API key is missing");
         let timeout = Duration::from_millis(timeout_ms).min(MAX_SESSION);
+        let endpoint = Intent::Transcription.endpoint();
         let shared = Arc::new(Shared::default());
         let worker = Arc::clone(&shared);
         let (tx, result) = mpsc::sync_channel(1);
@@ -84,7 +85,7 @@ impl LiveSession {
             .name("live-transcription".into())
             .spawn(move || {
                 let update = session_update(language.as_deref(), prompt, keywords);
-                let result = run(&worker, &api_key, timeout, update, preview);
+                let result = run(&worker, endpoint, &api_key, timeout, update, preview);
                 // Stop accepting samples on a connection or API failure. A
                 // later overflow must not hide the original error on release.
                 worker
@@ -188,6 +189,7 @@ fn session_update(language: Option<&str>, prompt: Option<String>, keywords: Vec<
 
 fn run(
     shared: &Shared,
+    endpoint: realtime::Endpoint,
     key: &str,
     timeout: Duration,
     update: Value,
@@ -195,7 +197,7 @@ fn run(
 ) -> Result<String> {
     let start = Instant::now();
     shared.check_active()?;
-    let mut socket = realtime::connect(key, Intent::Transcription, timeout)?;
+    let mut socket = realtime::connect(key, endpoint, timeout)?;
     shared.check_active()?;
     socket.send(update)?;
     let mut stream = Stream::default();

@@ -5,10 +5,11 @@
 mod atspi;
 
 use crossbeam_channel::RecvTimeoutError;
-use evdev::{AttributeSet, Device, EventType, KeyCode};
+use evdev::{AttributeSet, Device, EventType, InputEvent, KeyCode};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask};
 use x11rb::protocol::Event;
+use x11rb::rust_connection::RustConnection;
 
 use super::super::{parse, Binding, ALT, CTRL, META, SHIFT};
 use super::{Duration, Press, Receiver, Result, UNAVAILABLE};
@@ -24,7 +25,8 @@ pub(super) fn listen(raw: &str, stop: Receiver<()>, press: impl Fn()) -> Result<
     {
         wayland(binding, stop, press)
     } else {
-        x11(binding, stop, press).map_err(|_| UNAVAILABLE)
+        let (connection, keycode) = grab_shortcut(binding, None).map_err(|_| UNAVAILABLE)?;
+        x11(connection, keycode, stop, press).map_err(|_| UNAVAILABLE)
     }
 }
 
@@ -47,8 +49,11 @@ fn keysym(name: &str) -> Option<u32> {
     }
 }
 
-fn x11(binding: Binding<'_>, stop: Receiver<()>, press: impl Fn()) -> anyhow::Result<()> {
-    let (connection, screen) = x11rb::connect(None)?;
+fn grab_shortcut(
+    binding: Binding<'_>,
+    display: Option<&str>,
+) -> anyhow::Result<(RustConnection, u8)> {
+    let (connection, screen) = x11rb::connect(display)?;
     let setup = connection.setup();
     let root = setup.roots[screen].root;
     let symbol = keysym(binding.trigger).ok_or_else(|| anyhow::anyhow!(UNAVAILABLE))?;
@@ -91,6 +96,15 @@ fn x11(binding: Binding<'_>, stop: Receiver<()>, press: impl Fn()) -> anyhow::Re
             )?
             .check()?;
     }
+    Ok((connection, keycode))
+}
+
+fn x11(
+    connection: RustConnection,
+    keycode: u8,
+    stop: Receiver<()>,
+    press: impl Fn(),
+) -> anyhow::Result<()> {
     let mut held = false;
     let mut released = None;
     while listening(&stop) {
@@ -148,25 +162,38 @@ impl Keyboard {
             Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
         };
         for event in events {
-            if event.event_type() != EventType::KEY {
-                continue;
-            }
-            let key = KeyCode(event.code());
-            if key == trigger && event.value() == 1 && modifiers(&self.down) == expected {
+            if shortcut_pressed(&mut self.down, event, trigger, expected) {
                 press();
-            } else if MODIFIERS
-                .iter()
-                .any(|&(left, right, _)| key == left || key == right)
-            {
-                if event.value() == 0 {
-                    self.down.remove(key);
-                } else {
-                    self.down.insert(key);
-                }
             }
         }
         true
     }
+}
+
+fn shortcut_pressed(
+    down: &mut AttributeSet<KeyCode>,
+    event: InputEvent,
+    trigger: KeyCode,
+    expected: u8,
+) -> bool {
+    if event.event_type() != EventType::KEY {
+        return false;
+    }
+    let key = KeyCode(event.code());
+    if key == trigger && event.value() == 1 && modifiers(down) == expected {
+        return true;
+    }
+    if MODIFIERS
+        .iter()
+        .any(|&(left, right, _)| key == left || key == right)
+    {
+        if event.value() == 0 {
+            down.remove(key);
+        } else {
+            down.insert(key);
+        }
+    }
+    false
 }
 
 fn modifiers(down: &AttributeSet<KeyCode>) -> u8 {
@@ -198,18 +225,5 @@ fn wayland(binding: Binding<'_>, stop: Receiver<()>, press: impl Fn()) -> Result
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn releasing_one_side_does_not_clear_the_other() {
-        let mut down = AttributeSet::new();
-        down.insert(KeyCode::KEY_LEFTSHIFT);
-        down.insert(KeyCode::KEY_RIGHTSHIFT);
-        down.insert(KeyCode::KEY_RIGHTCTRL);
-        down.remove(KeyCode::KEY_LEFTSHIFT);
-        assert_eq!(modifiers(&down), SHIFT | CTRL);
-        down.insert(KeyCode::KEY_LEFTALT);
-        assert_ne!(modifiers(&down), SHIFT | CTRL);
-    }
-}
+#[path = "linux_tests.rs"]
+mod tests;

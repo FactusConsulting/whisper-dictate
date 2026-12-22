@@ -1,6 +1,8 @@
 //! PRIMARY can still belong to an inactive window. Ask AT-SPI for the actual
 //! selection of a focused text control in the active window on X11 and Wayland.
 
+use std::future::Future;
+
 use async_io::Timer;
 use futures_lite::future;
 use serde::{de::DeserializeOwned, Serialize};
@@ -20,8 +22,18 @@ const MAX_NODES: usize = 2048;
 type Object = (String, OwnedObjectPath);
 
 pub(super) fn selection(press: &Press) -> Result<String> {
+    selection_from(press, Connection::session())
+}
+
+fn selection_from(
+    press: &Press,
+    session: impl Future<Output = zbus::Result<Connection>>,
+) -> Result<String> {
     future::block_on(future::or(
-        async { selected().await.ok_or(NO_SELECTION) },
+        async {
+            let session = session.await.map_err(|_| NO_SELECTION)?;
+            selected(session).await.ok_or(NO_SELECTION)
+        },
         async {
             Timer::at(press.at + Duration::from_secs(2)).await;
             Err(STALE)
@@ -29,10 +41,8 @@ pub(super) fn selection(press: &Press) -> Result<String> {
     ))
 }
 
-async fn accessibility_bus() -> Option<Connection> {
-    let address: String = Connection::session()
-        .await
-        .ok()?
+async fn accessibility_bus(session: Connection) -> Option<Connection> {
+    let address: String = session
         .call_method(
             Some("org.a11y.Bus"),
             "/org/a11y/bus",
@@ -136,8 +146,8 @@ async fn range(bus: &Connection, node: &Object) -> Option<(i32, i32)> {
     bounds(call(bus, node, TEXT, "GetSelection", &(0_i32,)).await?)
 }
 
-async fn selected() -> Option<String> {
-    let bus = accessibility_bus().await?;
+async fn selected(session: Connection) -> Option<String> {
+    let bus = accessibility_bus(session).await?;
     let window = active_window(&bus).await?;
     let node = focus(&bus, &window).await?;
     if call::<u32>(&bus, &node, ACCESSIBLE, "GetRole", &()).await? == PASSWORD_TEXT {
@@ -153,6 +163,10 @@ async fn selected() -> Option<String> {
     }
     Some(text)
 }
+
+#[cfg(test)]
+#[path = "atspi_bus_tests.rs"]
+mod bus_tests;
 
 #[cfg(test)]
 mod tests {
