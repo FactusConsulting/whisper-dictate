@@ -5269,7 +5269,7 @@ dependencies = [
 
 [[package]]
 name = "whisper-dictate-app"
-version = "4.1.5"
+version = "4.2.0"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",
