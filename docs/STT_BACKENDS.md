@@ -23,6 +23,10 @@ The editor selects local Whisper and keeps your other preferences. Choose a
 supported engine and save before starting dictation. The runtime rejects the
 old provider instead of sending audio to another service.
 
+Read selection and OpenAI dictation share the saved OpenAI key. If you replace
+or remove it through **Read selection aloud** while OpenAI dictation is running,
+restart dictation to apply the change.
+
 ## When local transcription is unavailable
 
 Local Whisper and local Hviske require a supported GPU.

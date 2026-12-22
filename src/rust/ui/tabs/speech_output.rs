@@ -93,7 +93,7 @@ impl WhisperDictateApp {
         let provider = CloudProvider::OpenAi;
         match save_stt_api_key(provider, key.trim()) {
             Ok(report) => {
-                let message = if key.trim().is_empty() {
+                let mut message = if key.trim().is_empty() {
                     "Removed the saved OpenAI key.".to_owned()
                 } else {
                     format!("Saved OpenAI key in {}.", report.status_label())
@@ -102,6 +102,17 @@ impl WhisperDictateApp {
                 self.read_selection_key_reveal_until = None;
                 if self.current_cloud_provider() == provider {
                     self.reload_stt_api_key();
+                }
+                // The worker holds a credential snapshot. Don't implicitly apply
+                // unrelated, unsaved Speech edits by restarting from this dialog.
+                if self.supervisor.is_running_or_restarting()
+                    && (self.applied_settings.uses_official_openai_stt()
+                        || self
+                            .pending_runtime_settings
+                            .as_ref()
+                            .is_some_and(AppSettings::uses_official_openai_stt))
+                {
+                    message.push_str(" Restart dictation to apply the OpenAI key change.");
                 }
                 self.append_runtime_log(format!("[ui] {message} {}", report.log_details()));
                 self.settings_status = message;
@@ -137,6 +148,34 @@ impl WhisperDictateApp {
 mod tests {
     use super::*;
     use crate::ui::test_support::{test_app, EnvVarGuard};
+
+    #[test]
+    fn changing_shared_key_warns_the_active_provider_even_with_unsaved_local_edits() {
+        let _lock = crate::test_env_lock::lock_env();
+        let dir = tempfile::tempdir().unwrap();
+        let _store = EnvVarGuard::set(
+            SECRET_STORE_ENV,
+            &dir.path().join("keys.json").to_string_lossy(),
+        );
+        let _disable = EnvVarGuard::set(DISABLE_OS_KEYRING_ENV, "1");
+        let mut app = test_app(AppSettings {
+            stt_backend: "openai".into(),
+            stt_provider: "openai".into(),
+            stt_base_url: OPENAI_STT_BASE_URL.into(),
+            ..Default::default()
+        });
+        app.supervisor.set_running_for_tests();
+        app.settings.stt_backend = "whisper".into();
+        for key in ["replacement-fixture", ""] {
+            app.read_selection_key = Some(key.into());
+            app.save_read_selection_key();
+            assert!(app.settings_status.contains("Restart dictation"));
+            assert!(app.has_unsaved_settings());
+            assert!(!app.runtime_log.contains("replacement-fixture"));
+        }
+        assert!(app.runtime_log.contains("Restart dictation"));
+        assert!(!app.runtime_log.contains("[ui] restarting:"));
+    }
 
     #[test]
     fn removing_read_aloud_key_preserves_the_groq_credential() {
