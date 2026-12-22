@@ -140,7 +140,6 @@ impl WhisperLocalTranscribeBackend {
     }
 
     /// Bind speech-gate and rate-limit settings to this in-process session.
-    #[cfg(any(test, native_session))]
     pub(crate) fn with_transcription_guards(self, guards: TranscriptionGuards) -> Self {
         self.overrides.set_guards(guards);
         self

@@ -78,7 +78,7 @@ pub fn parse_gpu_policy_from_env() -> Result<GpuPolicy> {
 }
 
 /// Parse an already-resolved explicit policy with the typed device fallback.
-#[cfg(native_session)]
+#[cfg(feature = "whisper-rs-local")]
 pub(crate) fn parse_gpu_policy(explicit: Option<&str>, device: Option<&str>) -> Result<GpuPolicy> {
     match explicit {
         Some(raw) => parse_gpu_policy_str(raw),

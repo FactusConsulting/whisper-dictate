@@ -9,7 +9,6 @@ use crate::cloud_api::hviske_local::LocalModel;
 pub(crate) enum LocalGpuTarget {
     Whisper(u32),
     WhisperFile(PathBuf),
-    Nemotron { model: String, device: String },
     Hviske(LocalModel),
 }
 
@@ -31,7 +30,6 @@ impl LocalGpuTarget {
     pub(crate) fn check(&self) -> LocalGpuCheck {
         self.check_with(
             || cfg!(feature = "whisper-rs-vulkan").then(whisper_gpus_for_model_load),
-            nemotron_memory,
             |model| crate::cloud_api::hviske_local::ensure_ready(model).is_ok(),
             hviske_cuda::free_mib,
         )
@@ -40,7 +38,6 @@ impl LocalGpuTarget {
     fn check_with(
         &self,
         whisper_gpus: impl FnOnce() -> Option<Vec<SpeechGpu>>,
-        nemotron_memory: impl FnOnce(&str, &str) -> Option<(u32, Option<u32>)>,
         hviske_ready: impl FnOnce(LocalModel) -> bool,
         hviske_free: impl FnOnce(u32) -> Option<u32>,
     ) -> LocalGpuCheck {
@@ -51,13 +48,6 @@ impl LocalGpuTarget {
                     whisper_capacity(whisper_required_mib(file.len()), whisper_gpus)
                 }
                 _ => LocalGpuCheck::Unavailable,
-            },
-            Self::Nemotron { model, device } => match nemotron_memory(model, device) {
-                Some((required_mib, free_mib)) => LocalGpuCheck::Capacity {
-                    required_mib,
-                    free_mib,
-                },
-                None => LocalGpuCheck::Unavailable,
             },
             Self::Hviske(model) => hviske_capacity(*model, hviske_ready, hviske_free),
         }
@@ -78,17 +68,6 @@ fn whisper_capacity(
     LocalGpuCheck::Capacity {
         required_mib,
         free_mib,
-    }
-}
-
-fn nemotron_memory(_model: &str, _device: &str) -> Option<(u32, Option<u32>)> {
-    #[cfg(feature = "nemotron-local")]
-    {
-        crate::dictate::backends::nemotron_local::gpu_memory(_model, _device).ok()
-    }
-    #[cfg(not(feature = "nemotron-local"))]
-    {
-        None
     }
 }
 

@@ -167,26 +167,6 @@ fn effective_runtime_env_from_value(
     resolved
 }
 
-/// Resolve a caller-selected config document without changing
-/// `VOICEPI_CONFIG`; used by the native terminal runtime.
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-pub(crate) fn effective_runtime_env_from_raw(raw_config: &Value) -> BTreeMap<String, String> {
-    let object = raw_config.as_object();
-    let mut resolved: BTreeMap<String, String> = RUNTIME_SETTINGS
-        .iter()
-        .filter_map(|setting| {
-            runtime_setting_value(setting, object, None)
-                .map(|value| (setting.env.to_owned(), value))
-        })
-        .collect();
-    normalize_groq_model(
-        &mut resolved,
-        "VOICEPI_POST_PROCESSOR",
-        "VOICEPI_POST_MODEL",
-    );
-    resolved
-}
-
 /// Effective values keyed by config key rather than environment variable.
 pub fn effective_runtime_config() -> BTreeMap<String, String> {
     let raw_config = load_raw_config().unwrap_or_else(|_| Value::Object(Map::new()));
@@ -243,7 +223,17 @@ fn worker_env_overrides_with(
     ambient_env: Option<&BTreeMap<String, String>>,
 ) -> Vec<(String, String)> {
     let raw_config = load_raw_config().unwrap_or_else(|_| Value::Object(Map::new()));
-    let mut resolved = effective_runtime_env_from_value(&raw_config, ambient_env);
+    effective_runtime_env_from_raw(&raw_config, ambient_env)
+        .into_iter()
+        .collect()
+}
+
+/// Preserve nullable clears in an owned session, even if an ambient value exists.
+pub(crate) fn effective_runtime_env_from_raw(
+    raw_config: &Value,
+    ambient_env: Option<&BTreeMap<String, String>>,
+) -> BTreeMap<String, String> {
+    let mut resolved = effective_runtime_env_from_value(raw_config, ambient_env);
     if let Some(object) = raw_config.as_object() {
         for setting in RUNTIME_SETTINGS.iter().filter(|setting| setting.nullable) {
             if object.contains_key(&setting.key)
@@ -258,7 +248,7 @@ fn worker_env_overrides_with(
             }
         }
     }
-    resolved.into_iter().collect()
+    resolved
 }
 
 /// Resolve only schema settings marked `live`, keyed by their config key and

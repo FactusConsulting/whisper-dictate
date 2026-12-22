@@ -15,7 +15,6 @@ profiles:
 | `rust-hotkeys` | Native global hotkey listeners and coordinator. |
 | `rust-injection` | Native typing and clipboard injection. |
 | `whisper-rs-local` | Build the whisper.cpp adapter. Local Whisper dictation also requires `whisper-rs-vulkan` and a suitable GPU. |
-| `nemotron-local` | In-process Nemotron 3.5 decoding through the dynamically loaded NeMo-Speech.cpp C ABI. Official runtime/model assets are cached and verified automatically on first use. |
 | `shipping` | Linux release and Nix profile. Includes native capture and injection but not Vulkan for Whisper. |
 | `shipping-vulkan` | Adds Vulkan for local Whisper dictation. The Windows installer normally uses this profile. |
 

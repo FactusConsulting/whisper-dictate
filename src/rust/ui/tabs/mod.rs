@@ -44,6 +44,8 @@ mod speech_advanced;
 #[cfg(test)]
 #[path = "speech_advanced_tests.rs"]
 mod speech_advanced_tests;
+mod speech_choices;
+mod speech_output;
 #[cfg(test)]
 #[path = "speech_tests.rs"]
 mod speech_tests;

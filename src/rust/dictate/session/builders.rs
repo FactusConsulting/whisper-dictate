@@ -62,6 +62,12 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         self
     }
 
+    /// Route partial text from the current transcription stream to the UI.
+    pub fn with_live_preview_sink(mut self, sink: PreviewSink) -> Self {
+        self.live_preview_sink = Some(sink);
+        self
+    }
+
     /// Attach a preview engine only when one was actually constructed
     /// (i.e. `preview_seconds > 0` AND the backend is preview-eligible).
     /// Convenience wrapper so the runtime factory can call

@@ -50,23 +50,12 @@ impl AutostartStage {
 /// Why auto-start must be skipped on this install, or `None` when the saved
 /// configuration is usable.
 ///
-/// Pure (all three inputs are already-computed diagnostics from the same
-/// helpers the Start button uses — `cloud_stt_missing_api_key_message`,
-/// `runtime_whisper_model_warning`, and
-/// `AppSettings::validate_nemotron_profile_language`) so the skip policy is
-/// testable without an API key store or a model cache. Cloud key first, then
-/// the local-model download, then the Nemotron profile/language mismatch
-/// the exact order does not matter much (#894 only asks for ONE actionable
-/// reason), but it is stable so the log line is deterministic.
+/// Use the same diagnostics as Start, prioritizing missing credentials.
 pub(in crate::ui) fn autostart_skip_reason(
     missing_cloud_key: Option<&str>,
     local_model_warning: Option<&str>,
-    nemotron_profile_language_error: Option<&str>,
 ) -> Option<String> {
-    missing_cloud_key
-        .or(local_model_warning)
-        .or(nemotron_profile_language_error)
-        .map(str::to_owned)
+    missing_cloud_key.or(local_model_warning).map(str::to_owned)
 }
 
 impl WhisperDictateApp {
@@ -102,20 +91,9 @@ impl WhisperDictateApp {
             .cloud_stt_missing_api_key()
             .then(|| self.cloud_stt_missing_api_key_message());
         let local_model_warning = self.runtime_whisper_model_warning();
-        // Mirrors `start_runtime`'s own `validate_nemotron_profile_language_for_runtime`
-        // gate (#894's "must not auto-start an unconfigured install" also
-        // covers this: an English-Nemotron-profile-with-non-English-language
-        // mismatch is exactly as unusable as a missing key or model, and
-        // without this check every launch would otherwise raise the same
-        // banner `start_runtime` raises, via the side-effect-free
-        // `nemotron_profile_language_error` rather than the banner-raising
-        // `validate_nemotron_profile_language_for_runtime`.
-        let nemotron_profile_language_error = self.nemotron_profile_language_error();
-        if let Some(reason) = autostart_skip_reason(
-            missing_cloud_key.as_deref(),
-            local_model_warning.as_deref(),
-            nemotron_profile_language_error.as_deref(),
-        ) {
+        if let Some(reason) =
+            autostart_skip_reason(missing_cloud_key.as_deref(), local_model_warning.as_deref())
+        {
             // A log line only: deliberately NOT `last_runtime_error`
             // `settings_status`, which would put a red banner in front of a
             // first-run user who never pressed Start.

@@ -5,7 +5,7 @@
 //! the public session API stable; tests exercise traits without real devices.
 
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use serde_json::{json, Value};
@@ -199,6 +199,10 @@ pub struct DictateSession<T: TranscribeBackend, I: InjectBackend> {
     /// Optional live-preview engine that emits `state="preview"` worker events
     /// during recording (see the `preview` module).
     preview: Option<PreviewEngine>,
+    /// Streaming backends already have partial text; no second inference worker.
+    live_preview_sink: Option<PreviewSink>,
+    /// A fresh counter per press prevents callbacks from targeting a later recording.
+    live_preview_samples: Option<Arc<AtomicUsize>>,
     /// Optional metrics-JSONL sink.
     metrics_sink: Option<Box<dyn MetricsSink + Send>>,
     /// Audio ducker driven at PTT press (start) / PTT release (stop / cancel).
@@ -246,6 +250,8 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
             active_profile: None,
             active_window: None,
             preview: None,
+            live_preview_sink: None,
+            live_preview_samples: None,
             metrics_sink: None,
             audio_ducker: Box::new(crate::dictate::audio_ducking::NoOpAudioDucker),
             command_hook: false,

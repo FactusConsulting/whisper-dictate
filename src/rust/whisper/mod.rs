@@ -72,8 +72,6 @@ pub use wav::{decode_wav_16k_mono, WHISPER_SAMPLE_RATE_HZ};
 pub(crate) const NO_TIMESTAMPS_ENV: &str = "VOICEPI_WHISPER_NO_TIMESTAMPS";
 
 // The native session uses the same model resolver as the CLI dispatcher.
-#[cfg(native_session)]
-pub(crate) use dispatch::resolve_model;
 #[cfg(feature = "whisper-rs-local")]
 pub use dispatch::{handle_transcribe_server, handle_transcribe_wav, MODEL_PATH_ENV};
 #[cfg(feature = "whisper-rs-local")]

@@ -4,32 +4,21 @@
 use super::*;
 use anyhow::Result;
 
-/// Canonicalize legacy/case-insensitive Nemotron model ids before a settings
-/// save. The picker stores the full ids, while older config files may contain
-/// the short aliases; treating a recognized alias as an unknown model would
-/// silently switch an English NIM deployment to the multilingual profile.
-fn canonical_nemotron_model(model: &str) -> Option<&'static str> {
-    if crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(model) {
-        Some(NEMOTRON_ENGLISH_STT_MODEL)
-    } else if crate::dictate::backends::cloud_transcribe::is_nemotron_model_alias(model) {
-        Some(NEMOTRON_MULTI_STT_MODEL)
-    } else {
-        None
-    }
-}
-
-/// An in-process Nemotron user may point the provider at a locally-managed
-/// GGUF file instead of one of the official model ids. Keep that explicit
-/// path intact when the settings form is normalized; treating it as an
-/// unknown cloud model would silently replace it with the downloaded default.
-pub(in crate::ui) fn is_explicit_nemotron_model_path(model: &str) -> bool {
-    let path = std::path::Path::new(model.trim());
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("gguf"))
+fn openai_hints(settings: &AppSettings) -> bool {
+    settings.stt_backend == "openai"
+        && crate::cloud_api::uses_openai_hints(
+            &settings.stt_provider,
+            &settings.stt_base_url,
+            settings.stt_model.trim(),
+        )
 }
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn save_settings(&mut self) {
+        if let Err(error) = read_selection::validate(&self.settings) {
+            self.settings_status = format!("Read selection shortcut is invalid: {error}");
+            return;
+        }
         #[cfg(windows)]
         if let Err(error) = validate_copy_last_hotkey(
             &self.settings.copy_last_hotkey,
@@ -111,12 +100,6 @@ impl WhisperDictateApp {
                 );
                 let enabling_local_only =
                     !self.saved_settings.local_only && self.settings.local_only;
-                let stale_nemotron_probe =
-                    self.nemotron_probe_settings
-                        .as_ref()
-                        .is_some_and(|captured| {
-                            captured != &local_nemotron_probe_settings(&self.settings)
-                        });
                 let prior_stt_key = self.saved_stt_api_key_input.clone();
                 let prior_post_key = self.saved_post_api_key_input.clone();
                 // Re-poll the update check immediately when its settings changed
@@ -137,20 +120,11 @@ impl WhisperDictateApp {
                 self.explicit_nullable_clears.clear();
                 self.settings_status = format!("Saved settings: {}", path.display());
                 self.append_runtime_log(format!("[ui] settings saved: {}", path.display()));
-                if stale_nemotron_probe && self.cancel_nemotron_probe() {
-                    let message =
-                        "Cancelling stale local Nemotron model test after STT settings changed.";
-                    self.settings_status.push_str(" | ");
-                    self.settings_status.push_str(message);
-                    self.append_runtime_log(format!("[ui] {message}"));
-                }
                 if enabling_local_only {
                     let cancelled = self.whisper_model_downloads.cancel_all();
-                    let nemotron_probe_cancelled = self.cancel_nemotron_probe();
-                    if cancelled > 0 || nemotron_probe_cancelled {
+                    if cancelled > 0 {
                         let message = format!(
-                            "Cancelling {} model download(s) for local-only mode.",
-                            cancelled + usize::from(nemotron_probe_cancelled)
+                            "Cancelling {cancelled} model download(s) for local-only mode."
                         );
                         self.settings_status.push_str(" | ");
                         self.settings_status.push_str(&message);
@@ -266,142 +240,36 @@ impl WhisperDictateApp {
             .unwrap_or_else(|| CloudProvider::from_settings(&self.settings))
     }
 
-    pub(in crate::ui) fn nemotron_model_fits(&self) -> bool {
-        self.nemotron_model_bytes_fit(0)
+    pub(in crate::ui) fn supports_openai_hints(&self) -> bool {
+        openai_hints(&self.settings)
     }
 
-    pub(in crate::ui) fn selected_nemotron_model_fits(&self) -> bool {
-        let model = &self.settings.stt_model;
-        if !is_explicit_nemotron_model_path(model) {
-            return self.nemotron_model_fits();
+    pub(in crate::ui) fn reset_unsupported_language(&mut self) {
+        if self.settings.lang == "da,en" && !self.supports_openai_hints() {
+            self.settings.lang.clear();
+            self.record_nullable_selection("lang", "");
         }
-        std::fs::metadata(model.trim()).is_ok_and(|metadata| {
-            metadata.is_file()
-                && metadata.len() > 0
-                && self.nemotron_model_bytes_fit(metadata.len())
-        })
-    }
-
-    fn nemotron_model_bytes_fit(&self, bytes: u64) -> bool {
-        self.gpu_probe.is_none()
-            && (crate::whisper::device_options::nemotron_vulkan_runtime_available()
-                || crate::whisper::device_options::nemotron_cuda_runtime_available())
-            && self.nemotron_gpu_total_mib.is_some_and(|total| {
-                total >= crate::whisper::device_options::nemotron_required_mib(bytes)
-            })
     }
 
     pub(in crate::ui) fn cpu_speech_device_selected(&self) -> bool {
         self.settings.device.trim().eq_ignore_ascii_case("cpu")
     }
 
-    pub(in crate::ui) fn nemotron_external_multilingual_endpoint(&self) -> bool {
-        let endpoint = self.settings.stt_base_url.trim();
-        !endpoint.is_empty()
-            && crate::cloud_api::is_nemotron_grpc_endpoint("nemotron", endpoint)
-            && !crate::cloud_api::is_nemotron_in_process_endpoint(endpoint)
-            && (!crate::cloud_api::is_hosted_nemotron_endpoint(endpoint)
-                || crate::cloud_api::has_custom_function_id(endpoint))
-    }
-
     pub(in crate::ui) fn set_cloud_provider(&mut self, provider: CloudProvider) {
-        let prior = self.current_cloud_provider();
+        let changed = self.current_cloud_provider() != provider;
         self.settings.stt_backend = "openai".to_owned();
         self.apply_cloud_provider_defaults(provider);
-        if provider == CloudProvider::Nemotron && prior != CloudProvider::Nemotron {
-            if self.nemotron_model_fits() {
-                self.settings.stt_base_url = NEMOTRON_IN_PROCESS_STT_BASE_URL.to_owned();
-                self.settings.stt_model = NEMOTRON_MULTI_STT_MODEL.to_owned();
-            } else {
-                self.settings.stt_base_url = NEMOTRON_HOSTED_STT_BASE_URL.to_owned();
-                self.settings.stt_model = NEMOTRON_ENGLISH_STT_MODEL.to_owned();
-                self.normalize_nemotron_profile_language();
-            }
-        }
         let model = self.settings.stt_model.clone();
         self.record_nullable_selection("stt_model", &model);
-        self.reload_stt_api_key();
-    }
-
-    /// Keep the English Nemotron profile and the shared language picker in a
-    /// valid combination. The profile has no language-ID capability, so an
-    /// Auto/blank (or non-English) hint would make the next request fail at
-    /// the service boundary. Selecting the profile therefore makes the
-    /// compatible English choice explicit and records it as a normal pending
-    /// settings edit for the user to save.
-    pub(in crate::ui) fn normalize_nemotron_profile_language(&mut self) -> Option<String> {
-        if self.current_cloud_provider() != CloudProvider::Nemotron
-            || !crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(
-                &self.settings.stt_model,
-            )
-            || crate::dictate::backends::cloud_transcribe::is_english_language_hint(
-                &self.settings.lang,
-            )
-        {
-            return None;
+        self.reset_unsupported_language();
+        if changed {
+            self.reload_stt_api_key();
         }
-        self.settings.lang = "en".to_owned();
-        self.record_nullable_selection("lang", "en");
-        Some(
-            "English Nemotron profile selected; Language set to English. Choose Multilingual / Auto for automatic language detection."
-                .to_owned(),
-        )
-    }
-
-    /// Route the two built-in Nemotron profiles to the deployment that can
-    /// actually serve them. This is deliberately invoked only for an explicit
-    /// UI model selection: loading/saving a user-managed local NIM or custom
-    /// hosted function must not silently replace its endpoint.
-    pub(in crate::ui) fn route_selected_nemotron_profile(&mut self) -> Option<String> {
-        if self.current_cloud_provider() != CloudProvider::Nemotron {
-            return None;
-        }
-        if is_explicit_nemotron_model_path(&self.settings.stt_model) {
-            return None;
-        }
-
-        let (endpoint, message) =
-            if crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(
-                &self.settings.stt_model,
-            ) {
-                (
-                    NEMOTRON_HOSTED_STT_BASE_URL,
-                    "English Nemotron profile selected; endpoint set to NVIDIA hosted gRPC. A saved Nemotron API key is required.",
-                )
-            } else if crate::dictate::backends::cloud_transcribe::is_nemotron_multilingual_model(
-                &self.settings.stt_model,
-            ) {
-                if self.nemotron_external_multilingual_endpoint() {
-                    // Keep an explicitly configured external deployment.
-                    return None;
-                }
-                if !self.nemotron_model_fits() {
-                    return Some("Local Nemotron needs a compatible GPU with enough VRAM. To use Multilingual / Auto, enter a multilingual NIM or hosted function URL in Advanced Speech settings.".to_owned());
-                }
-                (
-                    NEMOTRON_IN_PROCESS_STT_BASE_URL,
-                    "Multilingual Nemotron profile selected; endpoint set to local in-process Nemotron. No API key is required.",
-                )
-            } else {
-                return None;
-            };
-
-        if self.settings.stt_base_url == endpoint {
-            return None;
-        }
-        self.settings.stt_base_url = endpoint.to_owned();
-        self.record_nullable_selection("stt_base_url", endpoint);
-        Some(message.to_owned())
     }
 
     fn normalize_cloud_provider_settings(&mut self) {
         if self.settings.stt_backend == "openai" {
-            let provider = self.current_cloud_provider();
-            self.apply_cloud_provider_defaults(provider);
-            if provider == CloudProvider::Nemotron {
-                self.settings.stt_base_url =
-                    crate::cloud_api::canonical_nemotron_endpoint(&self.settings.stt_base_url);
-            }
+            self.apply_cloud_provider_defaults(self.current_cloud_provider());
         }
     }
 
@@ -433,39 +301,8 @@ impl WhisperDictateApp {
             }
             return;
         }
-        let in_process = provider == CloudProvider::Nemotron
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&self.settings.stt_base_url);
-        if provider == CloudProvider::Nemotron {
-            let url = self.settings.stt_base_url.trim();
-            if url.is_empty()
-                || url == OPENAI_STT_BASE_URL
-                || url == GROQ_STT_BASE_URL
-                || url == CUSTOM_STT_BASE_URL
-                || url.eq_ignore_ascii_case(NEMOTRON_LEGACY_HTTP_STT_BASE_URL)
-                || url.eq_ignore_ascii_case("http://localhost:9000")
-            {
-                self.settings.stt_base_url = provider.base_url().to_owned();
-            }
-            self.settings.stt_base_url =
-                crate::cloud_api::canonical_nemotron_endpoint(&self.settings.stt_base_url);
-        } else {
-            self.settings.stt_base_url = provider.base_url().to_owned();
-        }
-        if provider == CloudProvider::Nemotron {
-            if in_process && is_explicit_nemotron_model_path(&self.settings.stt_model) {
-                // Preserve a developer/air-gapped GGUF path advertised by the
-                // in-process UI. It is intentionally validated when the
-                // runtime is constructed, not rewritten into an official id
-                // merely because its basename also matches an official id.
-            } else if let Some(model) = canonical_nemotron_model(&self.settings.stt_model) {
-                self.settings.stt_model = model.to_owned();
-            } else if !provider
-                .model_options()
-                .contains(&self.settings.stt_model.as_str())
-            {
-                self.settings.stt_model = provider.default_model().to_owned();
-            }
-        } else if !provider
+        self.settings.stt_base_url = provider.base_url().to_owned();
+        if !provider
             .model_options()
             .contains(&self.settings.stt_model.as_str())
         {
@@ -586,15 +423,6 @@ impl WhisperDictateApp {
         }
         let provider = self.current_cloud_provider();
         self.apply_cloud_provider_defaults(provider);
-        // Do not write a credential when the coupled profile/language
-        // settings would make the provider-settings save fail. The key must
-        // not get ahead of the configuration it belongs to.
-        if let Err(err) = self.settings.validate_nemotron_profile_language() {
-            let message = format!("Could not save {} API key: {err}", provider.label());
-            self.stt_api_key_status = message.clone();
-            self.append_runtime_log(format!("[ERROR] cloud API key save blocked: {message}"));
-            return;
-        }
         let prior_saved_key = self.saved_stt_api_key_input.clone();
         let mut key_log_details = None;
         let key_message = match save_stt_api_key(provider, self.stt_api_key_input.trim()) {
@@ -660,36 +488,19 @@ impl WhisperDictateApp {
         &mut self,
     ) -> Result<Option<std::path::PathBuf>> {
         let provider = self.current_cloud_provider();
-        if provider == CloudProvider::Nemotron {
-            self.settings.stt_base_url =
-                crate::cloud_api::canonical_nemotron_endpoint(&self.settings.stt_base_url);
-        }
         let mut saved = self.saved_settings.clone();
         saved.stt_backend = "openai".to_owned();
         saved.stt_provider = provider.id().to_owned();
-        saved.stt_base_url = if matches!(provider, CloudProvider::Custom | CloudProvider::Nemotron)
-        {
-            if provider == CloudProvider::Nemotron {
-                crate::cloud_api::canonical_nemotron_endpoint(&self.settings.stt_base_url)
-            } else {
-                self.settings.stt_base_url.clone()
-            }
+        saved.stt_base_url = if provider == CloudProvider::Custom {
+            self.settings.stt_base_url.clone()
         } else {
             provider.base_url().to_owned()
         };
         saved.stt_model = self.settings.stt_model.clone();
-        // The English Nemotron profile normalizes the shared language picker
-        // to `en`. Copy it with that provider/model pair so the dedicated Save
-        // API key flow cannot validate or persist a stale Auto value from the
-        // previous provider snapshot. For every other provider, leave `lang`
-        // in the on-disk snapshot alone: Save API key is not Save settings and
-        // must not silently consume an unrelated language edit.
-        let persist_language = provider == CloudProvider::Nemotron
-            && crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(
-                &saved.stt_model,
-            );
-        if persist_language {
-            saved.lang = self.settings.lang.clone();
+        // Keep unrelated language edits pending, but never carry a mixed
+        // language hint over to a provider that cannot accept it.
+        if saved.lang == "da,en" && !openai_hints(&saved) {
+            saved.lang.clear();
         }
 
         if saved == self.saved_settings {
@@ -701,9 +512,7 @@ impl WhisperDictateApp {
         self.saved_settings.stt_provider = saved.stt_provider;
         self.saved_settings.stt_base_url = saved.stt_base_url;
         self.saved_settings.stt_model = saved.stt_model;
-        if persist_language {
-            self.saved_settings.lang = saved.lang;
-        }
+        self.saved_settings.lang = saved.lang;
         Ok(Some(path))
     }
 
@@ -776,14 +585,5 @@ impl WhisperDictateApp {
             }
             Err(err) => format!("Could not save {} API key: {err}", provider.label()),
         }
-    }
-}
-
-impl WhisperDictateApp {
-    fn cancel_nemotron_probe(&mut self) -> bool {
-        let Some(runtime_active) = self.nemotron_probe_active.as_ref() else {
-            return false;
-        };
-        runtime_active.swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 }

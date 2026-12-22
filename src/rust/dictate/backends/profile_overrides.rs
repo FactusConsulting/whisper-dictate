@@ -58,14 +58,7 @@ impl ProfileOverrideSlots {
         self.prompt_reload = Some(Box::new(Mutex::new(reload)));
     }
 
-    /// The attached reloading prompt provider (Nemotron backend tests).
-    #[cfg(all(test, feature = "nemotron-local"))]
-    pub(crate) fn prompt_reload(&self) -> Option<&Mutex<ReloadingDictionary>> {
-        self.prompt_reload.as_deref()
-    }
-
     /// Bind speech-gate and rate-limit settings to this in-process session.
-    #[cfg(any(test, feature = "nemotron-local", native_session))]
     pub(crate) fn set_guards(&self, guards: TranscriptionGuards) {
         *self.guards.lock().unwrap_or_else(|p| p.into_inner()) = Some(guards);
     }
@@ -106,14 +99,13 @@ impl ProfileOverrideSlots {
         self.language().unwrap_or(configured)
     }
 
-    /// The STT prompt for this utterance plus the dictionary terms folded
-    /// into it. Precedence (highest first): profile override (no terms),
-    /// reload-prompt fold over `base`, then `base` verbatim with
-    /// `static_terms`.
-    pub(crate) fn prompt(
+    /// The profile prompt overrides both the configured context and vocabulary.
+    /// Keep terms separate until the backend chooses a wire format.
+    pub(crate) fn prompt_parts(
         &self,
         base: Option<&str>,
         static_terms: &[String],
+        include_terms: bool,
     ) -> (Option<String>, Vec<String>) {
         if let Some(profile) = self
             .prompt
@@ -123,13 +115,33 @@ impl ProfileOverrideSlots {
         {
             return (Some(profile), Vec::new());
         }
-        match &self.prompt_reload {
-            Some(reload) => reload
+        let terms = if !include_terms {
+            Vec::new()
+        } else if let Some(reload) = &self.prompt_reload {
+            reload
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .initial_prompt_with_terms(base),
-            None => (base.map(str::to_owned), static_terms.to_vec()),
+                .current_prompt_terms()
+        } else {
+            static_terms.to_vec()
+        };
+        (base.map(str::to_owned), terms)
+    }
+
+    /// Local Whisper and compatible HTTP endpoints expect one textual prompt.
+    pub(crate) fn prompt(
+        &self,
+        base: Option<&str>,
+        static_terms: &[String],
+    ) -> (Option<String>, Vec<String>) {
+        let (base, terms) = self.prompt_parts(base, static_terms, true);
+        if terms.is_empty() {
+            return (base, terms);
         }
+        (
+            crate::dictionary::Dictionary::prompt_from_terms(base.as_deref(), &terms),
+            terms,
+        )
     }
 
     #[cfg(test)]

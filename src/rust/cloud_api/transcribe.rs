@@ -1,5 +1,4 @@
-//! OpenAI-compatible `/audio/transcriptions` client (Whisper / GPT-4o-mini-transcribe / Groq)
-//! plus the Riva gRPC path used by hosted Nemotron.
+//! OpenAI and compatible `/audio/transcriptions` multipart clients.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -8,7 +7,7 @@ use anyhow::{anyhow, Result};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{grpc, grpc_transcribe, hviske_local};
+use super::{hviske_local, uses_openai_hints, validate_transcription_model, OPENAI_LIVE_MODEL};
 use crate::cloud_api::http::{check_status, http_error, platform_tls_agent, USER_AGENT};
 
 pub const GROQ_TRANSCRIPTION_PROMPT_LIMIT: usize = 896;
@@ -115,10 +114,7 @@ pub struct CloudTranscriptionResult {
     pub language: Option<String>,
 }
 
-/// The request payload shared by the OpenAI-compatible and provider-aware
-/// transcription entry points. Keeping the provider outside the wire fields
-/// lets the legacy helper remain protocol-neutral without growing an
-/// eight-argument function that fails the strict clippy profile.
+/// Borrowed fields for a single transcription request.
 pub(crate) struct CloudTranscriptionRequest<'a> {
     base_url: &'a str,
     api_key: &'a str,
@@ -126,6 +122,7 @@ pub(crate) struct CloudTranscriptionRequest<'a> {
     audio_wav: &'a [u8],
     language: Option<&'a str>,
     prompt: Option<&'a str>,
+    keywords: &'a [String],
     timeout_ms: u64,
 }
 
@@ -146,8 +143,54 @@ impl<'a> CloudTranscriptionRequest<'a> {
             audio_wav,
             language,
             prompt,
+            keywords: &[],
             timeout_ms,
         }
+    }
+
+    pub(crate) fn with_keywords(mut self, keywords: &'a [String]) -> Self {
+        self.keywords = keywords;
+        self
+    }
+
+    fn multipart(&self, provider: &str) -> Result<(Vec<u8>, String)> {
+        let model = self.model.trim();
+        validate_transcription_model(provider, self.base_url, model)?;
+        if model == OPENAI_LIVE_MODEL {
+            return Err(anyhow!(
+                "{OPENAI_LIVE_MODEL} requires live dictation; for files select {}",
+                super::OPENAI_MODEL
+            ));
+        }
+        let mut fields = vec![("model", model)];
+        if super::is_hviske_model(model) {
+            // Text prompts can displace the Danish decoder's control tokens.
+            fields.push(("language", hviske_local::LANGUAGE));
+        } else {
+            let language = self
+                .language
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"));
+            if uses_openai_hints(provider, self.base_url, model) {
+                if let Some(language) = language {
+                    for code in language.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        fields.push(("languages[]", code));
+                    }
+                }
+                for keyword in self.keywords {
+                    fields.push(("keywords[]", keyword.as_str()));
+                }
+            } else if let Some(language) = language {
+                if language.contains(',') {
+                    return Err(anyhow!("mixed language hints require OpenAI transcription"));
+                }
+                fields.push(("language", language));
+            }
+            if let Some(prompt) = self.prompt.map(str::trim).filter(|s| !s.is_empty()) {
+                fields.push(("prompt", cap_transcription_prompt(prompt, self.base_url)));
+            }
+        }
+        Ok(multipart_audio_body(&fields, self.audio_wav))
     }
 }
 
@@ -187,41 +230,27 @@ pub fn cloud_transcribe(
     prompt: Option<&str>,
     timeout_ms: u64,
 ) -> Result<CloudTranscriptionResult> {
-    cloud_transcribe_inner(
-        None,
+    cloud_transcribe_for_provider(
+        "",
         CloudTranscriptionRequest::new(
             base_url, api_key, model, audio_wav, language, prompt, timeout_ms,
         ),
     )
 }
 
-/// Transcribe with the selected cloud provider attached to the request path.
-/// Hosted calls through the public helper stay on HTTP; in-process sessions
-/// call this variant so a custom endpoint is not mistaken for Nemotron Riva.
 pub(crate) fn cloud_transcribe_for_provider(
     provider: &str,
     request: CloudTranscriptionRequest<'_>,
 ) -> Result<CloudTranscriptionResult> {
-    cloud_transcribe_inner(Some(provider), request)
-}
-
-fn cloud_transcribe_inner(
-    provider: Option<&str>,
-    CloudTranscriptionRequest {
-        base_url,
-        api_key,
-        model,
-        audio_wav,
-        language,
-        prompt,
-        timeout_ms,
-    }: CloudTranscriptionRequest<'_>,
-) -> Result<CloudTranscriptionResult> {
+    let model = request.model;
+    let timeout_ms = request.timeout_ms;
     if let Some(local_model) = hviske_local::LocalModel::from_alias(model) {
-        hviske_local::require_custom_provider(provider.unwrap_or_default())?;
-        return hviske_local::transcribe(local_model, audio_wav, timeout_ms);
+        hviske_local::require_custom_provider(provider)?;
+        return hviske_local::transcribe(local_model, request.audio_wav, timeout_ms);
     }
 
+    let base_url = request.base_url.trim().trim_end_matches('/');
+    let api_key = request.api_key;
     let loopback = crate::privacy::is_loopback_url(base_url);
     if api_key.trim().is_empty() && !loopback {
         return Err(anyhow!(
@@ -236,49 +265,7 @@ fn cloud_transcribe_inner(
         return Err(anyhow!("cloud transcription model is empty"));
     }
 
-    if grpc::is_nemotron_in_process_endpoint(base_url) {
-        return Err(anyhow!(
-            "Nemotron in-process mode must be selected by the native runtime; it does not accept cloud HTTP/gRPC requests"
-        ));
-    }
-
-    // NVIDIA's Nemotron service is Riva gRPC. Do this dispatch before
-    // constructing the HTTP URL: a bare `grpc.nvcf.nvidia.com:443` authority
-    // is valid Riva configuration but is not a valid URL for ureq, which would
-    // otherwise surface only the opaque `http: invalid format` error. A
-    // Nemotron provider with a non-gRPC URL is rejected explicitly instead of
-    // silently sending Riva settings to an OpenAI-compatible multipart route.
-    if let Some(provider) = provider.filter(|p| grpc::is_nemotron_provider(p)) {
-        if !should_use_nemotron_grpc(Some(provider), base_url) {
-            return Err(anyhow!(
-                "Nemotron requires a Riva gRPC endpoint; use grpc://localhost:50051 locally or https://grpc.nvcf.nvidia.com:443 for hosted NVCF"
-            ));
-        }
-        return grpc_transcribe::transcribe_nemotron_grpc(
-            base_url, api_key, model, audio_wav, language, prompt, timeout_ms,
-        );
-    }
-
-    let base_url = base_url.trim_end_matches('/');
-    let hviske = super::is_hviske_model(model);
-    let (language, prompt) = if hviske {
-        // These Danish-only endpoints use the decoder prompt for control
-        // tokens. Sending ordinary text can replace those required tokens.
-        (Some(hviske_local::LANGUAGE), None)
-    } else {
-        (language, prompt)
-    };
-    let mut fields = vec![("model", model.to_owned())];
-    if let Some(language) = language.map(str::trim).filter(|value| !value.is_empty()) {
-        fields.push(("language", language.to_owned()));
-    }
-    if let Some(prompt) = prompt.map(str::trim).filter(|value| !value.is_empty()) {
-        fields.push((
-            "prompt",
-            cap_transcription_prompt(prompt, base_url).to_owned(),
-        ));
-    }
-    let (body, boundary) = multipart_audio_body(&fields, audio_wav);
+    let (body, boundary) = request.multipart(provider)?;
     let url = format!("{base_url}/audio/transcriptions");
     let mut request = platform_tls_agent().post(&url);
     if !api_key.trim().is_empty() {
@@ -303,7 +290,7 @@ fn cloud_transcribe_inner(
         .read_json()
         .map_err(|err| anyhow!("cloud transcription returned invalid JSON: {err}"))?;
     let mut result = parse_transcription_response(&body)?;
-    if hviske {
+    if super::is_hviske_model(model) {
         result.language = Some(hviske_local::LANGUAGE.to_owned());
     }
     Ok(result)
@@ -320,22 +307,37 @@ fn parse_transcription_response(body: &Value) -> Result<CloudTranscriptionResult
         .ok_or_else(|| {
             anyhow!("cloud transcription response must be an object with a string text field")
         })?;
+    // Preserve the model's order and the same compact form as the language hint.
+    let mut languages = String::new();
+    if let Some(detected) = body.get("languages").and_then(Value::as_array) {
+        for code in detected
+            .iter()
+            .filter_map(|item| item.get("code")?.as_str())
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+        {
+            if !languages.is_empty() {
+                languages.push(',');
+            }
+            languages.push_str(code);
+        }
+    }
+    let language = if languages.is_empty() {
+        body.get("language")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    } else {
+        Some(languages)
+    };
     Ok(CloudTranscriptionResult {
         text: text.trim().to_owned(),
-        language: body
-            .get("language")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        language,
     })
 }
 
 #[cfg(test)]
 #[path = "transcribe_tests.rs"]
 mod response_tests;
-
-fn should_use_nemotron_grpc(provider: Option<&str>, base_url: &str) -> bool {
-    provider.is_some_and(|provider| grpc::is_nemotron_grpc_endpoint(provider, base_url))
-}
 
 pub(crate) fn cap_transcription_prompt<'a>(prompt: &'a str, base_url: &str) -> &'a str {
     if !base_url.to_ascii_lowercase().contains("api.groq.com")
@@ -352,7 +354,7 @@ pub(crate) fn cap_transcription_prompt<'a>(prompt: &'a str, base_url: &str) -> &
     prompt[..end].trim_end()
 }
 
-fn multipart_audio_body(fields: &[(&str, String)], audio_wav: &[u8]) -> (Vec<u8>, String) {
+fn multipart_audio_body(fields: &[(&str, &str)], audio_wav: &[u8]) -> (Vec<u8>, String) {
     let boundary = format!(
         "----whisper-dictate-{}-{}",
         std::process::id(),
@@ -361,7 +363,7 @@ fn multipart_audio_body(fields: &[(&str, String)], audio_wav: &[u8]) -> (Vec<u8>
             .map(|duration| duration.as_nanos())
             .unwrap_or_default()
     );
-    let mut body = Vec::new();
+    let mut body = Vec::with_capacity(audio_wav.len() + (fields.len() + 2) * 128);
     for (name, value) in fields {
         body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         body.extend_from_slice(
@@ -387,19 +389,29 @@ mod tests {
 
     #[test]
     fn multipart_audio_body_contains_model_language_and_file() {
-        let (body, boundary) = multipart_audio_body(
-            &[
-                ("model", "gpt-4o-mini-transcribe".to_owned()),
-                ("language", "da".to_owned()),
-            ],
+        let keywords = ["Codex".to_owned(), "Claude Code".to_owned()];
+        let (body, boundary) = CloudTranscriptionRequest::new(
+            OPENAI,
+            "",
+            crate::cloud_api::OPENAI_MODEL,
             b"RIFF....WAVE",
-        );
+            Some("da,en"),
+            Some("Technical context"),
+            1_000,
+        )
+        .with_keywords(&keywords)
+        .multipart("openai")
+        .unwrap();
         let body = String::from_utf8_lossy(&body);
 
         assert!(body.contains(&format!("--{boundary}")));
-        assert!(body.contains("name=\"model\""));
-        assert!(body.contains("gpt-4o-mini-transcribe"));
-        assert!(body.contains("name=\"language\""));
+        assert!(body.contains("name=\"model\"\r\n\r\ngpt-transcribe\r\n"));
+        assert!(!body.contains("name=\"language\""));
+        assert!(body.contains("name=\"languages[]\"\r\n\r\nda\r\n"));
+        assert!(body.contains("name=\"languages[]\"\r\n\r\nen\r\n"));
+        assert!(body.contains("name=\"keywords[]\"\r\n\r\nCodex\r\n"));
+        assert!(body.contains("name=\"keywords[]\"\r\n\r\nClaude Code\r\n"));
+        assert!(body.contains("name=\"prompt\"\r\n\r\nTechnical context\r\n"));
         assert!(body.contains("filename=\"audio.wav\""));
         assert!(body.contains("Content-Type: audio/wav"));
     }
@@ -568,68 +580,9 @@ mod tests {
 
     #[test]
     fn loopback_endpoint_does_not_require_an_api_key() {
-        let err = cloud_transcribe(
-            "http://localhost:9000/v1",
-            "",
-            "",
-            &[],
-            Some("multi"),
-            None,
-            1000,
-        )
-        .expect_err("empty model should be checked after loopback key bypass");
+        let err = cloud_transcribe("http://localhost:9000/v1", "", "", &[], None, None, 1000)
+            .expect_err("empty model should be checked after loopback key bypass");
         assert!(err.to_string().contains("model is empty"));
-    }
-
-    #[test]
-    fn hosted_nemotron_routes_away_from_http_url_parser() {
-        let err = cloud_transcribe_for_provider(
-            "nemotron",
-            CloudTranscriptionRequest::new(
-                "grpc.nvcf.nvidia.com:443",
-                "test-key",
-                "nvidia/nemotron-3.5-asr-streaming-0.6b",
-                b"not-a-wav",
-                None,
-                None,
-                1_000,
-            ),
-        )
-        .expect_err("invalid WAV should fail before the network call");
-        let message = err.to_string();
-        assert!(message.contains("Nemotron gRPC audio is not a valid WAV"));
-        assert!(!message.contains("http: invalid format"));
-    }
-
-    #[test]
-    fn unselected_provider_does_not_take_the_riva_path() {
-        assert!(should_use_nemotron_grpc(
-            Some("nemotron"),
-            "https://grpc.nvcf.nvidia.com:443"
-        ));
-        assert!(!should_use_nemotron_grpc(
-            Some("custom"),
-            "http://127.0.0.1:50051"
-        ));
-        assert!(!should_use_nemotron_grpc(None, "http://127.0.0.1:50051"));
-    }
-
-    #[test]
-    fn nemotron_provider_rejects_non_grpc_endpoint_before_http_request() {
-        let err = cloud_transcribe_for_provider(
-            "nemotron",
-            CloudTranscriptionRequest::new(
-                "http://localhost:9000/v1",
-                "",
-                "nemotron-asr-streaming",
-                b"not-a-wav",
-                None,
-                None,
-                1_000,
-            ),
-        )
-        .expect_err("legacy NIM HTTP URL must be rejected before decoding/network");
-        assert!(err.to_string().contains("requires a Riva gRPC endpoint"));
     }
 
     #[test]

@@ -1,4 +1,3 @@
-use super::speech_advanced::stt_base_url_visible;
 use super::*;
 
 impl WhisperDictateApp {
@@ -8,34 +7,14 @@ impl WhisperDictateApp {
         let fitting_custom_bytes = self.whisper_custom_model_bytes().filter(|bytes| {
             self.whisper_model_fits(crate::model_capacity::whisper_required_mib(*bytes))
         });
-        let whisper_available = stock_model_fits || fitting_custom_bytes.is_some();
-        let engines = if whisper_available {
-            STT_BACKEND_OPTIONS
-        } else {
-            // Preserve an existing local selection; an unavailable engine is
-            // not offered as a new choice.
-            &STT_BACKEND_OPTIONS[1..]
-        };
-
-        // Speech engine selector stays above all groups — it is the switch that
-        // decides which group is active, so it must be visible unconditionally.
-        // Wrapped in a frameless inset that matches scope_group's horizontal
-        // inner margin so the dropdown value column aligns with the fields
-        // inside the boxed groups below (approach B — inset without a box).
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(SCOPE_GROUP_INNER_MARGIN_H, 0))
-            .show(ui, |ui| {
-                settings_grid("speech_engine_selector").show(ui, |ui| {
-                    combo_help_labeled(
-                        ui,
-                        "Speech engine",
-                        &mut self.settings.stt_backend,
-                        engines,
-                        "Choose the transcription engine. Cloud STT supports OpenAI, Groq, NVIDIA Nemotron 3.5 NIM, and other OpenAI-compatible endpoints; the saved config value remains openai for compatibility.",
-                    );
-                });
-            });
-
+        let whisper_available =
+            if std::env::var_os(crate::ui::app::WHISPER_MODEL_PATH_ENV).is_some() {
+                fitting_custom_bytes.is_some()
+            } else {
+                stock_model_fits
+            };
+        let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
+        self.speech_choices(ui, mode, whisper_available);
         ui.add_space(6.0);
 
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
@@ -52,9 +31,6 @@ impl WhisperDictateApp {
             }
             if let Some(warning) = capacity_warning {
                 ui.colored_label(ui.visuals().warn_fg_color, warning);
-                if self.gpu_probe.is_none() && ui.button("Select Cloud STT").clicked() {
-                    self.settings.stt_backend = "openai".to_owned();
-                }
             } else {
                 self.show_whisper_model_warning(ui, backend);
             }
@@ -67,22 +43,17 @@ impl WhisperDictateApp {
             ui.label(egui::RichText::new(message).weak());
         }
 
-        if whisper_available {
+        if whisper_available
+            && (mode == SettingsMode::Advanced || backend == SttBackendMode::Whisper)
+        {
             self.whisper_group(ui, stock_model_fits, fitting_custom_bytes);
         }
-
+        if mode == SettingsMode::Advanced || backend == SttBackendMode::Cloud {
+            self.online_stt_group(ui);
+        }
         ui.add_space(6.0);
-
-        // The Parakeet group is gone together with
-        // the backend. The picker above no longer offers "Local NVIDIA
-        // Parakeet"; saved configs with `stt_backend = "parakeet"` are
-        // migrated to whisper at load time.
-
-        self.online_stt_group(ui);
-
-        ui.add_space(6.0);
-
         self.general_group(ui, whisper_available);
+        self.read_selection_group(ui);
     }
 
     /// The Whisper group: the VRAM-hinted model picker, the model/VRAM
@@ -98,7 +69,6 @@ impl WhisperDictateApp {
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
         let model_fallback = self.pending_whisper_model_env_fallback();
-        let model_downloads = &self.whisper_model_downloads;
         scope_group(
             ui,
             palette,
@@ -118,8 +88,18 @@ impl WhisperDictateApp {
                 if !stock_model_fits {
                     return;
                 }
-                let whisper_models = whisper_model_choices();
+                let mut whisper_models = whisper_model_choices();
+                if mode == SettingsMode::Simple {
+                    let fixed = self
+                        .pending_whisper_model_entry()
+                        .and_then(|entry| entry.fixed_language);
+                    whisper_models.retain(|name| {
+                        crate::whisper::model_manager::find(name)
+                            .is_some_and(|entry| entry.fixed_language == fixed)
+                    });
+                }
                 let gpu_total_mb = self.gpu_total_mb;
+                let model_downloads = &self.whisper_model_downloads;
                 combo_model_vram(
                     ui,
                     backend == SttBackendMode::Whisper,
@@ -141,214 +121,107 @@ impl WhisperDictateApp {
                 );
             },
         );
-        self.whisper_model_download_section(ui);
+        if mode == SettingsMode::Advanced {
+            self.whisper_model_download_section(ui);
+        } else if let Some(entry) = self.pending_whisper_model_entry() {
+            self.render_whisper_model_row(
+                ui,
+                entry,
+                self.whisper_model_downloads.any_in_progress(),
+                self.local_only_downloads_blocked(),
+            );
+        }
     }
 
-    /// The online/cloud STT group: provider, model and endpoint fields, the
-    /// Nemotron profile routing, credentials, and per-provider test actions.
     fn online_stt_group(&mut self, ui: &mut egui::Ui) {
         let palette = ui_palette(&self.settings.ui_theme);
         let language = self.settings.ui_language.clone();
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
-        // --- Online / Cloud STT group ------------------------------------
-        let mut provider_id = self.current_cloud_provider().id().to_owned();
-        scope_group(
-            ui,
-            palette,
-            ui_text(&language, UiTextKey::SpeechGroupOnline),
-            "speech_online",
-            |ui| {
-                if setting_visible(mode, "stt_provider") {
-                    combo_enabled_labeled_short(
-                        ui,
-                        backend == SttBackendMode::Cloud,
-                        "Cloud STT provider",
-                        &mut provider_id,
-                        CLOUD_PROVIDER_OPTIONS,
-                        "Cloud transcription provider. OpenAI and Groq use the OpenAI-compatible HTTP API; Nemotron uses Riva gRPC for local and hosted streaming transcription.",
-                    );
+        let enabled = backend == SttBackendMode::Cloud;
+        let provider = self.current_cloud_provider();
+        let title = if self.local_hviske_model().is_some() {
+            "Local Hviske"
+        } else {
+            ui_text(&language, UiTextKey::SpeechGroupOnline)
+        };
+        scope_group(ui, palette, title, "speech_online", |ui| {
+            if provider == CloudProvider::Custom && mode == SettingsMode::Advanced {
+                let before = self.settings.stt_model.clone();
+                self.custom_model_field(ui, enabled, &before);
+                self.hviske_model_options(ui, enabled, false);
+                if self.settings.stt_model != before {
+                    let model = self.settings.stt_model.clone();
+                    self.record_nullable_selection("stt_model", &model);
                 }
-                // Commit the provider change immediately (not after the closure)
-                // so the dependent model/URL/key widgets AND the Save/Test action
-                // buttons below all operate on the just-selected provider in the
-                // same frame — `provider_id` is a local String, so this borrows
-                // self only transiently between widget calls.
-                if let Some(selected) = CloudProvider::from_raw(&provider_id) {
-                    if selected != self.current_cloud_provider() {
-                        self.set_cloud_provider(selected);
-                    }
-                }
-                let provider = self.current_cloud_provider();
-                let stt_model_before = self.settings.stt_model.clone();
-                let mut nemotron_profile_selected = false;
-                if setting_visible(mode, "stt_model") {
-                    if provider == CloudProvider::Custom {
-                        self.custom_model_field(
-                            ui,
-                            backend == SttBackendMode::Cloud,
-                            &stt_model_before,
-                        );
-                        self.hviske_model_options(ui, backend == SttBackendMode::Cloud);
-                    } else if provider == CloudProvider::Nemotron {
-                        let profiles = provider.labeled_model_options();
-                        let external_profiles = [
-                            profiles[0],
-                            (
-                                NEMOTRON_MULTI_STT_MODEL,
-                                "Multilingual / Auto — external endpoint required",
-                            ),
-                        ];
-                        let profiles = if self.nemotron_model_fits()
-                            || self.nemotron_external_multilingual_endpoint()
-                        {
-                            profiles
-                        } else if mode == SettingsMode::Advanced {
-                            &external_profiles
-                        } else {
-                            &profiles[..1]
-                        };
-                        nemotron_profile_selected = combo_enabled_labeled_selection(
-                            ui,
-                            backend == SttBackendMode::Cloud,
-                            "Nemotron profile",
-                            &mut self.settings.stt_model,
-                            profiles,
-                            "English uses NVIDIA's hosted endpoint. Multilingual / Auto uses in-process Nemotron when a suitable GPU is available, or an external multilingual endpoint entered in Advanced settings.",
-                        )
-                        .is_some();
-                    } else {
-                        combo_enabled(
-                            ui,
-                            backend == SttBackendMode::Cloud,
-                            "Cloud STT model",
-                            &mut self.settings.stt_model,
-                            provider.model_options(),
-                            "Remote transcription model for the selected cloud provider. OpenAI options include gpt-4o-mini-transcribe, gpt-4o-transcribe and whisper-1.",
-                        );
-                    }
-                }
-                let local_hviske = self.local_hviske_model().is_some();
-                if !local_hviske {
-                    self.local_only_blocks_cloud_note(ui, palette, mode, backend);
-                }
-                let stt_model_after_picker = self.settings.stt_model.clone();
-                let stt_model_changed = stt_model_before != stt_model_after_picker;
-                let mut messages = Vec::new();
-                if nemotron_profile_selected
-                    || (provider == CloudProvider::Nemotron && stt_model_changed)
-                {
-                    if let Some(message) = self.route_selected_nemotron_profile() {
-                        messages.push(message);
-                    }
-                }
-                if setting_visible(mode, "stt_model")
-                    && nemotron_local_model_editor_enabled(provider, &self.settings.stt_base_url)
-                    && self.nemotron_model_fits()
-                {
+            }
+            let local_hviske = self.local_hviske_model().is_some();
+            if !local_hviske {
+                self.local_only_blocks_cloud_note(ui, palette, mode, backend);
+                if mode == SettingsMode::Advanced {
                     text_enabled(
-                        ui,
-                        backend == SttBackendMode::Cloud,
-                        "Local Nemotron model",
-                        &mut self.settings.stt_model,
-                        "Use the official model id for automatic verified download, or enter an existing absolute .gguf path. No API key or local server is used.",
+                        ui, enabled && provider == CloudProvider::Custom,
+                        "Cloud STT API URL", &mut self.settings.stt_base_url,
+                        "Only Custom accepts a user-managed URL. Dictation sends audio and the configured key to this endpoint.",
                     );
+                } else if provider == CloudProvider::Custom {
+                    ui.label("Custom endpoint");
+                    ui.label("Switch to Advanced to review the server and model before dictating.");
+                    ui.end_row();
                 }
-                let stt_model_after = self.settings.stt_model.clone();
-                self.record_nullable_text_edit("stt_model", &stt_model_before, &stt_model_after);
-                if nemotron_model_edit_requires_normalization(
-                    provider,
-                    nemotron_profile_selected,
-                    &stt_model_before,
-                    &stt_model_after,
-                ) {
-                    if let Some(message) = self.normalize_nemotron_profile_language() {
-                        messages.push(message);
-                    }
-                }
-                if !messages.is_empty() {
-                    let message = messages.join(" ");
-                    self.settings_status = message.clone();
-                    self.append_runtime_log(format!("[ui] {message}"));
-                }
-                if !local_hviske
-                    && stt_base_url_visible(
-                        mode,
-                        provider,
-                        &self.settings.stt_model,
-                        &self.settings.stt_base_url,
-                    )
-                {
-                    text_enabled(
-                        ui,
-                        backend == SttBackendMode::Cloud,
-                        "Cloud STT API URL",
-                        &mut self.settings.stt_base_url,
-                        "Use inproc://nemotron only with a supported GPU. For an external Nemotron NIM use its gRPC URL, such as grpc://localhost:50051. NVIDIA's public hosted endpoint serves English; a multilingual hosted function requires ?function-id=<your NVCF function id>.",
+                if self.supports_openai_hints() {
+                    checkbox_help(
+                        ui, "Send dictionary keywords", &mut self.settings.stt_keywords,
+                        "Send selected dictionary terms as keyword hints to OpenAI. Local replacements are independent.",
                     );
-                }
-                let nemotron_in_process =
-                    nemotron_local_model_editor_enabled(provider, &self.settings.stt_base_url);
-                if backend == SttBackendMode::Cloud {
-                    self.show_nemotron_route_warning(ui, palette, provider, nemotron_in_process);
-                }
-                if setting_visible(mode, "stt_timeout_ms") {
-                    numeric_enabled(
-                        ui,
-                        &language,
-                        backend == SttBackendMode::Cloud,
-                        "stt_timeout_ms",
-                        "Cloud STT timeout ms",
-                        &mut self.settings.stt_timeout_ms,
-                        "Network timeout for cloud transcription requests.",
-                    );
-                }
-                if local_hviske {
-                    if backend == SttBackendMode::Cloud {
-                        self.local_hviske_test_row(ui);
-                    }
-                } else if setting_visible(mode, "stt_api_key") {
-                    if nemotron_in_process {
-                        ui.label("API key");
-                        ui.label("Not required for in-process Nemotron");
+                    if self.settings.stt_model == crate::cloud_api::OPENAI_LIVE_MODEL {
+                        ui.label("");
+                        ui.colored_label(palette.warn_text, "OpenAI Live streams audio as you speak, including cancelled recordings.");
                         ui.end_row();
-                    } else {
-                        password_enabled(
-                            ui,
-                            backend == SttBackendMode::Cloud,
-                            "Cloud STT API key",
-                            &mut self.stt_api_key_input,
-                            &mut self.stt_api_key_reveal_until,
-                            "Stored in the OS credential store and passed to the worker as VOICEPI_STT_API_KEY.",
-                        );
-                    }
-                    if backend == SttBackendMode::Cloud {
-                        self.cloud_stt_key_section(ui, provider);
                     }
                 }
-            },
-        );
+            }
+            if setting_visible(mode, "stt_timeout_ms") {
+                numeric_enabled(
+                    ui,
+                    &language,
+                    enabled,
+                    "stt_timeout_ms",
+                    "Cloud STT timeout ms",
+                    &mut self.settings.stt_timeout_ms,
+                    "Network timeout for transcription requests.",
+                );
+            }
+            if local_hviske {
+                if enabled {
+                    self.local_hviske_test_row(ui);
+                }
+            } else if setting_visible(mode, "stt_api_key") {
+                password_enabled(
+                    ui,
+                    enabled,
+                    "Cloud STT API key",
+                    &mut self.stt_api_key_input,
+                    &mut self.stt_api_key_reveal_until,
+                    "Save this provider’s key separately from config.json.",
+                );
+                if enabled {
+                    self.cloud_stt_key_section(ui, provider);
+                }
+            }
+        });
     }
 
-    /// The general group: capture device, compute type, and the shared
-    /// settings that apply to both engines.
     fn general_group(&mut self, ui: &mut egui::Ui, whisper_available: bool) {
         let palette = ui_palette(&self.settings.ui_theme);
         let language = self.settings.ui_language.clone();
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
-        // --- General group -----------------------------------------------
-        // Device and Compute type are passed to WhisperModel and belong
-        // here rather than in either engine-specific group.
-        let nemotron_in_process = backend == SttBackendMode::Cloud
-            && self.current_cloud_provider() == CloudProvider::Nemotron
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&self.settings.stt_base_url);
         let whisper_entry = self.pending_whisper_model_entry();
         let whisper_device_available = backend == SttBackendMode::Whisper
             && (whisper_available
                 || whisper_entry
                     .is_some_and(|entry| self.whisper_model_fits(entry.required_gpu_mib())));
-        let nemotron_device_available = nemotron_in_process && self.selected_nemotron_model_fits();
         let fixed_danish = (backend == SttBackendMode::Whisper
             && whisper_entry.and_then(|entry| entry.fixed_language) == Some("da"))
             || (backend == SttBackendMode::Cloud && self.local_hviske_model().is_some());
@@ -361,32 +234,12 @@ impl WhisperDictateApp {
                 // Device (advanced; hidden by `setting_visible` in Simple mode)
                 // is extracted into `speech_device_row` in speech_advanced.rs
                 // so gating it doesn't grow this already-large file.
-                self.speech_device_row(
-                    ui,
-                    mode,
-                    whisper_device_available || nemotron_device_available,
-                    nemotron_in_process,
-                );
+                self.speech_device_row(ui, mode, whisper_device_available);
                 if setting_visible(mode, "audio_device") {
                     self.microphone_settings(ui);
                 }
-                let language_provider = self.current_cloud_provider();
-                let language_options =
-                    language_options_for(backend, language_provider, &self.settings.stt_model);
-                let language_help = if backend == SttBackendMode::Cloud
-                    && language_provider == CloudProvider::Nemotron
-                {
-                    if crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(
-                        &self.settings.stt_model,
-                    ) {
-                        "The selected Nemotron English profile accepts English only. Choose the Multilingual / Auto profile to detect Danish, German, French, and the other supported locales."
-                    } else {
-                        "Nemotron Multilingual supports Auto detection or one of its supported locales. The selected compact value is expanded to a regional BCP-47 code for gRPC."
-                    }
-                } else {
-                    "Spoken language hint. Auto lets the backend autodetect when supported."
-                };
                 if setting_visible(mode, "lang") {
+                    let language_options = self.speech_languages();
                     if fixed_danish {
                         ui.label("Language");
                         ui.label("Danish (fixed by model)");
@@ -396,7 +249,7 @@ impl WhisperDictateApp {
                         "Language",
                         &mut self.settings.lang,
                         language_options,
-                        language_help,
+                        "Auto detects the spoken language. Danish + English is available with the latest OpenAI models.",
                     ) {
                         self.record_nullable_selection("lang", &selected);
                     }
@@ -641,39 +494,9 @@ impl WhisperDictateApp {
     }
 
     fn cloud_stt_key_section(&mut self, ui: &mut egui::Ui, provider: CloudProvider) {
-        let in_process = provider == CloudProvider::Nemotron
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&self.settings.stt_base_url);
-        if in_process {
-            if !self.selected_nemotron_model_fits() || self.cpu_speech_device_selected() {
-                return;
-            }
-            ui.label("");
-            ui.label("No API key is used for in-process Nemotron.");
-            ui.end_row();
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        self.background_task.is_none()
-                            && !self.supervisor.is_running_or_restarting(),
-                        egui::Button::new("Test local model"),
-                    )
-                    .on_hover_text(
-                        "Loads the configured NeMo-Speech.cpp library and GGUF model without sending audio over the network.",
-                    )
-                    .clicked()
-                {
-                    self.run_cloud_api_check();
-                }
-                self.test_cloud_api_indicator(ui);
-            });
-            ui.end_row();
-            ui.label("");
-            ui.label(
-                "Official runtime and GGUF model are downloaded and SHA-256 verified automatically on first use.",
-            );
-            ui.end_row();
-            return;
-        }
+        let remote_allowed = !self.speech_remote_blocked()
+            || (provider == CloudProvider::Custom
+                && crate::privacy::is_loopback_url(&self.settings.stt_base_url));
         ui.label("");
         ui.horizontal(|ui| {
             if ui
@@ -687,7 +510,7 @@ impl WhisperDictateApp {
             }
             if ui
                 .add_enabled(
-                    self.background_task.is_none(),
+                    remote_allowed && self.background_task.is_none(),
                     egui::Button::new("Test cloud API"),
                 )
                 .on_hover_text("Checks the selected provider key and model from Rust without starting dictation.")
@@ -704,13 +527,16 @@ impl WhisperDictateApp {
             {
                 self.open_groq_keys_page_stt(provider);
             }
+            if provider == CloudProvider::OpenAi {
+                ui.hyperlink_to("Open OpenAI API keys", provider.key_url());
+            }
         });
         ui.end_row();
         ui.label("");
         let key_help = if self.saved_stt_api_key_input.trim().is_empty() {
-            "Paste an API key, then save it. Cloud STT sends recorded audio to the configured provider."
+            "Paste your provider key here, then select Save API key."
         } else {
-            "Saved key loaded. Edit and save to replace it, or clear the field and save to remove it."
+            "Edit or clear the saved key, then select Save API key."
         };
         ui.label(key_help).on_hover_text(
             "API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log.",
@@ -738,23 +564,6 @@ impl WhisperDictateApp {
             }
         }
     }
-}
-
-pub(in crate::ui) fn nemotron_local_model_editor_enabled(
-    provider: CloudProvider,
-    endpoint: &str,
-) -> bool {
-    provider == CloudProvider::Nemotron
-        && crate::cloud_api::is_nemotron_in_process_endpoint(endpoint)
-}
-
-pub(in crate::ui) fn nemotron_model_edit_requires_normalization(
-    provider: CloudProvider,
-    profile_selected: bool,
-    before: &str,
-    after: &str,
-) -> bool {
-    provider == CloudProvider::Nemotron && (profile_selected || before != after)
 }
 
 impl WhisperDictateApp {
