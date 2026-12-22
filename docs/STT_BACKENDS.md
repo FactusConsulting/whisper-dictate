@@ -18,6 +18,11 @@ OpenAI-compatible transcription API as OpenAI. The runtime still records the
 provider separately so it can choose the correct URL, model list, credential,
 prompt limit, and provenance label.
 
+If your saved provider is no longer supported, open **Settings > Speech**.
+The editor selects local Whisper and keeps your other preferences. Choose a
+supported engine and save before starting dictation. The runtime rejects the
+old provider instead of sending audio to another service.
+
 ## When local transcription is unavailable
 
 Local Whisper and local Hviske require a supported GPU.

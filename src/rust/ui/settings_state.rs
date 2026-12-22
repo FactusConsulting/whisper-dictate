@@ -13,6 +13,28 @@ fn openai_hints(settings: &AppSettings) -> bool {
         )
 }
 
+/// Recover only the speech selection in the editor. The runtime still rejects
+/// the on-disk provider until the user saves a supported choice.
+pub(super) fn editable_settings() -> Result<(AppSettings, Option<String>)> {
+    let mut raw = config::load_raw_config()?;
+    let warning = if let Err(error) = config::checked_stt_provider(&raw) {
+        if let Some(fields) = raw.as_object_mut() {
+            for key in ["stt_backend", "stt_provider", "stt_base_url", "stt_model"] {
+                fields.remove(key);
+            }
+            if fields.get("lang").and_then(|v| v.as_str()) == Some("da,en") {
+                fields.remove("lang");
+            }
+        }
+        Some(format!(
+            "{error}. Choose a speech engine and save before starting dictation."
+        ))
+    } else {
+        None
+    };
+    Ok((AppSettings::from_value(raw)?, warning))
+}
+
 impl WhisperDictateApp {
     pub(in crate::ui) fn save_settings(&mut self) {
         if let Err(error) = read_selection::validate(&self.settings) {
@@ -193,9 +215,12 @@ impl WhisperDictateApp {
     }
 
     pub(in crate::ui) fn reload_settings(&mut self) {
-        match config::load_settings() {
-            Ok(settings) => {
+        match editable_settings() {
+            Ok((settings, warning)) => {
                 self.explicit_nullable_clears.clear();
+                if warning.is_some() {
+                    self.explicit_nullable_clears.insert("stt_model".into());
+                }
                 self.saved_settings = settings.clone();
                 self.gpu_start.refresh_selection();
                 self.runtime_log_view = LogViewMode::from_raw(&settings.ui_log_view);
@@ -207,7 +232,7 @@ impl WhisperDictateApp {
                 self.select_tab(self.selected_tab);
                 self.reload_stt_api_key();
                 self.reload_post_api_key();
-                self.settings_status = "Reloaded config".to_owned();
+                self.settings_status = warning.unwrap_or_else(|| "Reloaded config".to_owned());
                 self.append_runtime_log(format!("[ui] settings loaded: {}", self.config_path));
             }
             Err(err) => {

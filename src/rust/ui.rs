@@ -575,8 +575,14 @@ struct WhisperDictateApp {
 
 impl Default for WhisperDictateApp {
     fn default() -> Self {
-        let (settings, settings_status) = match config::load_settings() {
-            Ok(settings) => (settings, String::new()),
+        let mut explicit_nullable_clears = std::collections::BTreeSet::new();
+        let (settings, settings_status) = match settings_state::editable_settings() {
+            Ok((settings, warning)) => {
+                if warning.is_some() {
+                    explicit_nullable_clears.insert("stt_model".into());
+                }
+                (settings, warning.unwrap_or_default())
+            }
             Err(err) => (
                 AppSettings::default(),
                 format!("Could not load config, using defaults: {err}"),
@@ -638,7 +644,7 @@ impl Default for WhisperDictateApp {
             benchmark_results: None,
             config_path,
             saved_settings: settings.clone(),
-            explicit_nullable_clears: std::collections::BTreeSet::new(),
+            explicit_nullable_clears,
             applied_settings: settings.clone(),
             pending_runtime_settings: None,
             settings,

@@ -22,6 +22,37 @@ fn invalid_saved_provider_cannot_launch_with_a_different_providers_key() {
 }
 
 #[test]
+fn retired_provider_can_be_replaced_without_losing_other_settings_or_starting_cloud() {
+    let _lock = crate::test_env_lock::lock_env();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let _config = EnvVarGuard::set("VOICEPI_CONFIG", &path.to_string_lossy());
+    let _store = EnvVarGuard::set(
+        SECRET_STORE_ENV,
+        &dir.path().join("keys.json").to_string_lossy(),
+    );
+    let _disable = EnvVarGuard::set(DISABLE_OS_KEYRING_ENV, "1");
+    let original = r#"{"stt_backend":"openai","stt_provider":"retired","stt_model":"obsolete","stt_base_url":"grpc://localhost:50051","lang":"da","local_only":true,"key":"pause"}"#;
+    std::fs::write(&path, original).unwrap();
+    let mut app = test_app(AppSettings::default());
+    app.reload_settings();
+    assert!(app.has_unsaved_settings());
+    assert!(app.settings_status.contains("Choose a speech engine"));
+    assert_eq!(app.settings.stt_backend, "whisper");
+    assert!(app.settings.stt_model.is_empty());
+    assert!(!app.settings.stt_base_url.starts_with("grpc:"));
+    assert!(app.runtime_worker_command().is_err());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    app.save_settings();
+    let saved = config::load_settings().unwrap();
+    assert_eq!(saved.stt_backend, "whisper");
+    assert!(saved.local_only);
+    assert_eq!(saved.key, "pause");
+    assert_eq!(saved.lang, "da");
+    assert!(!app.has_unsaved_settings());
+}
+
+#[test]
 fn read_selection_key_is_scoped_to_openai_and_does_not_change_local_dictation() {
     let _lock = crate::test_env_lock::lock_env();
     let dir = tempfile::tempdir().unwrap();
