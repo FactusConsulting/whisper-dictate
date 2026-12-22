@@ -22,7 +22,7 @@
 , xclip
 , wl-clipboard
 , src
-, version ? "4.1.5"
+, version ? "4.2.0"
 }:
 
 let
