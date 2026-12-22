@@ -90,7 +90,7 @@ pub(crate) fn whisper_gpus_for_model_load() -> Vec<SpeechGpu> {
 mod hviske_cuda;
 pub(crate) use hviske_cuda::hviske_cuda_total_mib;
 
-#[cfg(any(feature = "whisper-rs-vulkan", feature = "nemotron-local"))]
+#[cfg(feature = "whisper-rs-vulkan")]
 pub(crate) mod vulkan;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -47,67 +47,6 @@ pub fn canonicalize_device_value(value: &str) -> String {
     }
 }
 
-/// Canonicalise a device value without losing the CUDA selector used by the
-/// dynamically loaded Nemotron runtime. Whisper historically treated `cuda`
-/// as an alias for its Vulkan build, but Nemotron ships its own CUDA archive
-/// and must receive the distinct value unchanged.
-#[must_use]
-pub fn canonicalize_device_value_for_provider(value: &str, provider: &str) -> String {
-    let canonical = value.trim().to_ascii_lowercase();
-    if canonical == LEGACY_DEVICE_CUDA && !provider.trim().eq_ignore_ascii_case("nemotron") {
-        DEVICE_VULKAN.to_owned()
-    } else {
-        canonical
-    }
-}
-
-/// Check a device value using the selected provider's capabilities. Nemotron
-/// runtimes are downloaded dynamically, so their Vulkan/CUDA assets remain
-/// valid even when the optional whisper.cpp Vulkan feature is absent.
-#[must_use]
-pub fn is_device_supported_for_provider(value: &str, provider: &str) -> bool {
-    let canonical = canonicalize_device_value_for_provider(value, provider);
-    if provider.trim().eq_ignore_ascii_case("nemotron") {
-        if !matches!(canonical.as_str(), DEVICE_AUTO | DEVICE_VULKAN | DEVICE_CPU)
-            && canonical != LEGACY_DEVICE_CUDA
-        {
-            return false;
-        }
-        return match canonical.as_str() {
-            DEVICE_VULKAN => nemotron_vulkan_runtime_available(),
-            LEGACY_DEVICE_CUDA => nemotron_cuda_runtime_available(),
-            _ => true,
-        };
-    }
-    is_device_supported(&canonical)
-}
-
-/// Whether the pinned Nemotron catalog contains a CUDA runtime for this
-/// target. Whisper's Vulkan feature flag is intentionally not consulted:
-/// Nemotron ships and loads its own platform archive.
-#[must_use]
-pub const fn nemotron_cuda_runtime_available() -> bool {
-    cfg!(any(
-        windows,
-        all(target_os = "linux", target_arch = "x86_64")
-    ))
-}
-
-/// Whether the pinned Nemotron catalog contains a Vulkan runtime for this
-/// target. macOS intentionally has only the CPU runtime.
-#[must_use]
-pub const fn nemotron_vulkan_runtime_available() -> bool {
-    cfg!(any(windows, target_os = "linux"))
-}
-
-/// Conservative VRAM budget for local Nemotron; zero bytes denotes an
-/// official model that has not been downloaded yet.
-pub(crate) fn nemotron_required_mib(file_bytes: u64) -> u32 {
-    let file_mib = file_bytes.div_ceil(1024 * 1024);
-    let required = (file_mib * 3).div_ceil(2) + 1024;
-    required.clamp(2048, u64::from(u32::MAX)) as u32
-}
-
 /// Explain why a recognised device is unavailable in this build.
 #[must_use]
 pub fn missing_device_hint(value: &str) -> Option<&'static str> {

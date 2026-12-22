@@ -404,7 +404,7 @@ jobs:
         if: env.RUN_RUST == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev libssl-dev pkg-config jq libdbus-1-dev libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libxi-dev libxtst-dev libasound2-dev
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev libssl-dev pkg-config jq libdbus-1-dev dbus-daemon xvfb libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libxi-dev libxtst-dev libasound2-dev
       - name: Hviske service tests with coverage
         if: env.RUN_RUST == 'true' && runner.os == 'Linux' && matrix.profile.id == 'shipping'
         env:

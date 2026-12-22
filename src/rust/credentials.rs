@@ -29,7 +29,6 @@ use crate::ui::api_keys::load_secret;
 const STT_GROQ: &str = "stt-api-key:groq";
 const STT_OPENAI: &str = "stt-api-key:openai";
 const STT_CUSTOM: &str = "stt-api-key:custom";
-const STT_NEMOTRON: &str = "stt-api-key:nemotron";
 const POST_GROQ: &str = "post-api-key:groq";
 const POST_OPENAI: &str = "post-api-key:openai";
 
@@ -115,7 +114,10 @@ impl Provider {
 
 /// Resolve the STT key for `base_url`, or `None` when nothing is configured.
 pub fn resolve_stt_api_key(base_url: &str) -> Option<String> {
-    let provider = Provider::from_base_url(base_url);
+    resolve_stt_for(Provider::from_base_url(base_url))
+}
+
+fn resolve_stt_for(provider: Provider) -> Option<String> {
     resolve_with(
         &["VOICEPI_STT_API_KEY"],
         provider.generic_env(),
@@ -126,16 +128,14 @@ pub fn resolve_stt_api_key(base_url: &str) -> Option<String> {
 }
 
 pub fn resolve_stt_api_key_for_provider(base_url: &str, provider: &str) -> Option<String> {
-    if crate::cloud_api::is_nemotron_provider(provider) {
-        return resolve_with(
-            &["VOICEPI_STT_API_KEY"],
-            None,
-            &[Some(STT_NEMOTRON)],
-            |name| std::env::var(name).ok(),
-            load_secret_reported,
-        );
+    // An override must not transfer a saved key to a different provider.
+    let route = Provider::from_base_url(base_url);
+    match (provider, route) {
+        ("openai", Provider::OpenAi) if crate::cloud_api::is_openai_endpoint(base_url) => {}
+        ("groq", Provider::Groq) | ("custom", Provider::Custom) => {}
+        _ => return None,
     }
-    resolve_stt_api_key(base_url)
+    resolve_stt_for(route)
 }
 
 /// Resolve the post-processing key for `base_url`.
@@ -234,6 +234,21 @@ mod tests {
 
     const GROQ: &str = "https://api.groq.com/openai/v1";
     const OPENAI: &str = "https://api.openai.com/v1";
+
+    #[test]
+    fn refuses_unknown_or_mismatched_stt_credentials_before_lookup() {
+        for (endpoint, provider) in [
+            (OPENAI, "retired"),
+            (OPENAI, "custom"),
+            (GROQ, "openai"),
+            ("https://api.openai.com.example/v1", "openai"),
+            ("http://api.openai.com/v1", "openai"),
+            ("https://api.openai.com/proxy", "openai"),
+            ("https://example.com/v1", "groq"),
+        ] {
+            assert!(resolve_stt_api_key_for_provider(endpoint, provider).is_none());
+        }
+    }
 
     #[test]
     fn account_names_match_the_ui_credential_users() {

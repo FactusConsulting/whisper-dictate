@@ -31,9 +31,17 @@ fn frame(
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| {
-        egui::Grid::new("hviske-test-grid").show(ui, |ui| {
-            app.hviske_model_options(ui, true);
-        });
+        if app.settings.ui_settings_mode == "simple" {
+            app.speech_choices(
+                ui,
+                crate::ui::SettingsMode::Simple,
+                app.whisper_stock_model_fits(),
+            );
+        } else {
+            egui::Grid::new("hviske-test-grid").show(ui, |ui| {
+                app.hviske_model_options(ui, true, false);
+            });
+        }
     });
     output.textures_delta.clear();
     let mut painted = Vec::new();
@@ -44,6 +52,8 @@ fn frame(
 }
 
 fn click(ctx: &egui::Context, app: &mut WhisperDictateApp, label: &str) {
+    // The grid measures its columns before placing the buttons.
+    frame(ctx, app, Vec::new());
     let at = frame(ctx, app, Vec::new())
         .into_iter()
         .find_map(|(text, at)| (text == label).then_some(at))
@@ -61,6 +71,50 @@ fn click(ctx: &egui::Context, app: &mut WhisperDictateApp, label: &str) {
             }],
         );
     }
+}
+
+#[test]
+fn simple_live_requires_consent_before_switching_from_local_hviske() {
+    use crate::ui::{test_support::EnvVarGuard, DISABLE_OS_KEYRING_ENV, SECRET_STORE_ENV};
+    let _lock = crate::test_env_lock::lock_env();
+    let dir = tempfile::tempdir().unwrap();
+    let _store = EnvVarGuard::set(
+        SECRET_STORE_ENV,
+        &dir.path().join("keys.json").to_string_lossy(),
+    );
+    let _disable = EnvVarGuard::set(DISABLE_OS_KEYRING_ENV, "1");
+    let _local_only = EnvVarGuard::remove("VOICEPI_LOCAL_ONLY");
+    let _stt = EnvVarGuard::remove("VOICEPI_STT_API_KEY");
+    let _openai = EnvVarGuard::remove("OPENAI_API_KEY");
+    let ctx = egui::Context::default();
+    let mut app = test_app(AppSettings {
+        ui_settings_mode: "simple".into(),
+        ..Default::default()
+    });
+    app.hviske_gpu_total_mib = Some(LocalModel::V6.required_mib());
+    click(&ctx, &mut app, "Hviske v6 (local GPU)");
+    assert_eq!(app.settings.stt_backend, "whisper");
+    click(&ctx, &mut app, "Use model");
+    assert_eq!(app.local_hviske_model(), Some(LocalModel::V6));
+    let local = app.settings.clone();
+
+    click(&ctx, &mut app, "OpenAI – Live");
+    assert_eq!(app.settings, local);
+    let notice = frame(&ctx, &mut app, Vec::new());
+    assert!(notice
+        .iter()
+        .any(|(text, _)| text.contains("even if you later cancel")));
+    click(&ctx, &mut app, "Cancel");
+    assert_eq!(app.settings, local);
+    click(&ctx, &mut app, "OpenAI – Live");
+    click(&ctx, &mut app, "Use this provider");
+    assert_eq!(app.settings.stt_provider, "openai");
+    assert_eq!(app.settings.stt_model, crate::cloud_api::OPENAI_LIVE_MODEL);
+    assert_eq!(
+        app.settings.stt_base_url,
+        crate::cloud_api::DEFAULT_OPENAI_BASE_URL
+    );
+    assert_eq!(app.saved_settings.stt_backend, "whisper");
 }
 
 #[test]

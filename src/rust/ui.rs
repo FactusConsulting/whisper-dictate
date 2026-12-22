@@ -20,8 +20,7 @@
 
 use anyhow::Result;
 use eframe::egui;
-use std::sync::atomic::AtomicBool;
-use std::sync::{mpsc::Receiver, Arc};
+use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use crate::config::{self, AppSettings, GROQ_POST_MODEL_OPTIONS};
@@ -66,6 +65,7 @@ mod log_cache_tests;
 mod log_render;
 mod platform;
 mod previews;
+mod read_selection;
 #[cfg(test)]
 mod render_test_support;
 mod secret_store;
@@ -178,7 +178,6 @@ fn whisper_model_hint(model: &str) -> (&'static str, u32) {
 #[derive(Debug, Default)]
 struct SpeechGpuTotals {
     whisper_mib: Option<u32>,
-    nemotron_mib: Option<u32>,
     hviske_mib: Option<u32>,
 }
 
@@ -188,7 +187,7 @@ fn spawn_gpu_probe() -> Receiver<SpeechGpuTotals> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let hviske_mib = crate::model_capacity::hviske_cuda_total_mib();
-        #[cfg(any(feature = "whisper-rs-vulkan", feature = "nemotron-local"))]
+        #[cfg(feature = "whisper-rs-vulkan")]
         let result = {
             let adapters = crate::model_capacity::vulkan::Adapters::probe();
             let whisper_mib = adapters
@@ -196,18 +195,12 @@ fn spawn_gpu_probe() -> Receiver<SpeechGpuTotals> {
                 .into_iter()
                 .map(|gpu| gpu.total_mib)
                 .max();
-            #[cfg(feature = "nemotron-local")]
-            let nemotron_mib =
-                crate::dictate::backends::nemotron_local::local_gpu_total_mib(&adapters);
-            #[cfg(not(feature = "nemotron-local"))]
-            let nemotron_mib = None;
             SpeechGpuTotals {
                 whisper_mib,
-                nemotron_mib,
                 hviske_mib,
             }
         };
-        #[cfg(not(any(feature = "whisper-rs-vulkan", feature = "nemotron-local")))]
+        #[cfg(not(feature = "whisper-rs-vulkan"))]
         let result = SpeechGpuTotals {
             hviske_mib,
             ..SpeechGpuTotals::default()
@@ -255,21 +248,15 @@ const GROQ_STT_MODELS: &[&str] = &[
     "whisper-large-v3",
     "distil-whisper-large-v3-en",
 ];
-const OPENAI_STT_MODELS: &[&str] = &["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"];
-// The `"parakeet"` entry is gone here together with the
-// NeMo backend. A saved `stt_backend = "parakeet"` is migrated to whisper
-// at config-load time (see crate::config::load::migrate_parakeet_backend),
-// so the picker stays a closed set of the values the worker actually
-// accepts.
+const OPENAI_STT_MODELS: &[&str] = &[OPENAI_STT_MODEL, crate::cloud_api::OPENAI_LIVE_MODEL];
 const STT_BACKEND_OPTIONS: &[(&str, &str)] = &[
     ("whisper", "Local Whisper"),
-    ("openai", "Cloud STT (OpenAI/Groq/Nemotron)"),
+    ("openai", "Cloud STT (OpenAI/Groq/Custom)"),
 ];
 const CLOUD_PROVIDER_OPTIONS: &[(&str, &str)] = &[
     ("groq", "Groq"),
     ("openai", "OpenAI"),
     ("custom", "Custom (OpenAI-compatible)"),
-    ("nemotron", "Nemotron 3.5 ASR (NVIDIA NIM)"),
 ];
 const POST_PROCESSOR_OPTIONS: &[(&str, &str)] = &[
     ("none", "Disabled"),
@@ -456,7 +443,6 @@ struct WhisperDictateApp {
     /// Highest total VRAM (MiB) among usable GPU adapters. This is a hardware
     /// fit estimate only; the runtime checks free VRAM before loading.
     gpu_total_mb: Option<u32>,
-    nemotron_gpu_total_mib: Option<u32>,
     hviske_gpu_total_mib: Option<u32>,
     /// This one-shot background probe is polled non-blockingly each frame.
     gpu_probe: Option<Receiver<SpeechGpuTotals>>,
@@ -575,14 +561,9 @@ struct WhisperDictateApp {
     /// Empty when no downloads have been kicked off this session — never
     /// persisted.
     pub(in crate::ui) whisper_model_downloads: whisper_models_state::WhisperModelDownloads,
-    /// Cancellation owned by the local-model probe. Unlike ordinary cloud API
-    /// checks, this can download first-run assets and must obey a later
-    /// local-only privacy save.
-    nemotron_probe_active: Option<Arc<AtomicBool>>,
-    /// Runtime inputs captured when the active local-model probe started. A
-    /// save that changes any element cancels the obsolete worker but leaves the
-    /// UI gate in place until that worker reports completion.
-    nemotron_probe_settings: Option<LocalNemotronProbeSettings>,
+    read_selection: read_selection::Controller,
+    read_selection_key: Option<String>,
+    read_selection_key_reveal_until: Option<Instant>,
     /// Session-only state for the Speech-tab shortcut capture control.
     hotkey_capture: HotkeyCaptureState,
     /// Progress of the launch-time `ui_autostart_runtime` one-shot. Starts at
@@ -594,8 +575,14 @@ struct WhisperDictateApp {
 
 impl Default for WhisperDictateApp {
     fn default() -> Self {
-        let (settings, settings_status) = match config::load_settings() {
-            Ok(settings) => (settings, String::new()),
+        let mut explicit_nullable_clears = std::collections::BTreeSet::new();
+        let (settings, settings_status) = match settings_state::editable_settings() {
+            Ok((settings, warning)) => {
+                if warning.is_some() {
+                    explicit_nullable_clears.insert("stt_model".into());
+                }
+                (settings, warning.unwrap_or_default())
+            }
             Err(err) => (
                 AppSettings::default(),
                 format!("Could not load config, using defaults: {err}"),
@@ -657,7 +644,7 @@ impl Default for WhisperDictateApp {
             benchmark_results: None,
             config_path,
             saved_settings: settings.clone(),
-            explicit_nullable_clears: std::collections::BTreeSet::new(),
+            explicit_nullable_clears,
             applied_settings: settings.clone(),
             pending_runtime_settings: None,
             settings,
@@ -680,7 +667,6 @@ impl Default for WhisperDictateApp {
             background_task: None,
             background_task_label: None,
             gpu_total_mb: None,
-            nemotron_gpu_total_mib: None,
             hviske_gpu_total_mib: None,
             gpu_probe: Some(spawn_gpu_probe()),
             last_worker_status_state: String::new(),
@@ -714,34 +700,12 @@ impl Default for WhisperDictateApp {
             tray: TrayManager::new(),
             last_logged_tray_state: None,
             whisper_model_downloads: whisper_models_state::WhisperModelDownloads::new(),
-            nemotron_probe_active: None,
-            nemotron_probe_settings: None,
+            read_selection: read_selection::Controller::default(),
+            read_selection_key: None,
+            read_selection_key_reveal_until: None,
             hotkey_capture: HotkeyCaptureState::default(),
             autostart_stage: AutostartStage::default(),
         }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct LocalNemotronProbeSettings {
-    stt_backend: String,
-    stt_provider: String,
-    stt_base_url: String,
-    stt_model: String,
-    language: String,
-    device: String,
-    local_only: bool,
-}
-
-fn local_nemotron_probe_settings(settings: &AppSettings) -> LocalNemotronProbeSettings {
-    LocalNemotronProbeSettings {
-        stt_backend: settings.stt_backend.trim().to_owned(),
-        stt_provider: settings.stt_provider.trim().to_owned(),
-        stt_base_url: settings.stt_base_url.trim().to_owned(),
-        stt_model: settings.stt_model.trim().to_owned(),
-        language: settings.lang.trim().to_owned(),
-        device: settings.device.trim().to_owned(),
-        local_only: settings.local_only,
     }
 }
 

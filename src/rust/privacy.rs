@@ -39,7 +39,7 @@ pub fn assert_local_backend(
     ))
 }
 
-/// Whether an HTTP(S) or gRPC endpoint targets loopback. Parse the authority
+/// Whether an HTTP(S) endpoint targets loopback. Parse the authority
 /// with the same URI parser as the HTTP client so query/fragment text cannot
 /// impersonate userinfo or a host. Malformed endpoints fail closed.
 pub fn is_loopback_url(url: &str) -> bool {
@@ -48,7 +48,7 @@ pub fn is_loopback_url(url: &str) -> bool {
     };
     if uri
         .scheme_str()
-        .is_some_and(|scheme| !matches!(scheme, "http" | "https" | "grpc" | "grpcs"))
+        .is_some_and(|scheme| !matches!(scheme, "http" | "https"))
     {
         return false;
     }

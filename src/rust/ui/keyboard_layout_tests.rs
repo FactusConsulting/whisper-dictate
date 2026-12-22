@@ -9,7 +9,7 @@ fn worker_command_passes_wayland_keyboard_layout() {
     };
     let app = test_app(settings);
 
-    let command = app.worker_command();
+    let command = app.runtime_worker_command().unwrap();
     assert_eq!(command.runtime_value(XKB_LAYOUT_ENV), Some("dk"));
 }
 

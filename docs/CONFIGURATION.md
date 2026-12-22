@@ -118,11 +118,13 @@ Use the **Key** column for `config.json` and the **Env var** column for environm
 | `cycle_mode_hotkey` | `VOICEPI_CYCLE_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that rotates the post-processing mode through raw, clean, prompt, terminal, slack, email, and bullets (wrapping back to raw), then saves the setting and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
 | `raw_mode_hotkey` | `VOICEPI_RAW_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that switches the post-processing mode to raw, saves the setting, and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
 | `clean_mode_hotkey` | `VOICEPI_CLEAN_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that switches the post-processing mode to clean, saves the setting, and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
+| `read_selection_hotkey` | `VOICEPI_READ_SELECTION_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows or Linux desktop shortcut. Press to send selected text to OpenAI for speech synthesis. Press again to stop playback. Leave blank to disable. Requires an OpenAI API key and is unavailable in local-only mode. |
+| `tts_voice` | `VOICEPI_TTS_VOICE` | `marin` | Value | Restart | OpenAI voice for reading selected text aloud. |
 | `model` | `VOICEPI_MODEL` | `large-v3-turbo` | Value | Restart | Local Whisper model. Settings only offers models that fit a supported Vulkan GPU. Danish Turbo (edda-v0.2) and Danish Quality (edda-v0.2-large) require an explicit selection and transcribe in Danish regardless of the language setting. Download the selected model explicitly before starting. Hidden legacy tiny, base, small, medium, tiny.en, base.en, and small.en values remain valid configuration values. |
-| `stt_backend` | `VOICEPI_STT_BACKEND` | `whisper` | Value | Restart | Speech-to-text engine: whisper (native whisper.cpp) or openai (an API provider, in-process Nemotron, or the local Hviske CUDA service). |
-| `device` | `VOICEPI_DEVICE` | `auto` | Value | Restart | Compute device for native local STT: auto selects a supported GPU backend; vulkan requests Vulkan; cuda selects the in-process Nemotron CUDA runtime where a pinned asset is available. Local transcription requires a supported GPU with enough memory and never falls back to CPU. The legacy cpu value is still recognized but is rejected for local transcription. |
+| `stt_backend` | `VOICEPI_STT_BACKEND` | `whisper` | Value | Restart | Speech-to-text engine: whisper (native whisper.cpp) or openai (an API provider or the local Hviske CUDA service). |
+| `device` | `VOICEPI_DEVICE` | `auto` | Value | Restart | Compute device for local Whisper: auto selects a supported GPU backend; vulkan requests Vulkan. Local transcription requires a supported GPU with enough memory and never falls back to CPU. The legacy cpu value is still recognized but is rejected for local transcription. |
 | `audio_device` | `VOICEPI_AUDIO_DEVICE` | _(unset)_ | Nullable | Restart | Microphone/capture device: empty = OS default, an integer device index, or a case-insensitive name substring (e.g. Yeti). Backend-independent. |
-| `lang` | `VOICEPI_LANG` | _(unset)_ | Nullable | Live | Spoken-language hint as an ISO 639-1 code (da, en, de, ...). Empty = auto-detect. Strongly recommended for Whisper. |
+| `lang` | `VOICEPI_LANG` | _(unset)_ | Nullable | Live | Spoken-language hint as an ISO 639-1 code (da, en, de, ...). Leave blank for automatic detection. For mixed Danish and English, use da,en with OpenAI gpt-transcribe or gpt-live-transcribe. |
 | `inject_mode` | `VOICEPI_INJECT_MODE` | `auto` | Value | Live | Text output strategy: auto (type, paste on fragile Windows terminals), type (direct keystrokes), paste (clipboard + paste on X11/Windows), or print (stdout only). |
 
 ### Local speech-to-text (Whisper)
@@ -132,14 +134,15 @@ Use the **Key** column for `config.json` and the **Env var** column for environm
 | `initial_prompt` | `VOICEPI_INITIAL_PROMPT` | _(unset)_ | Nullable | Live | Free-text vocabulary/context hint (up to ~1024 chars) biasing recognition toward your domain words and names. |
 | `max_chars_per_second` | `VOICEPI_MAX_CHARS_PER_SECOND` | `30` | Value | Live | Speech-rate plausibility gate: drop a transcript whose chars/second exceeds this (0 disables). Real speech is ~15-25 chars/s; impossible rates flag a hallucination. |
 | `min_record_seconds` | `VOICEPI_MIN_RECORD_SECONDS` | `0.5` | Value | Live | Discard recordings shorter than this as accidental key taps (effective floor max(0.3, value)), avoiding hallucinated credits on quiet sub-second taps. |
-| `preview_seconds` | `VOICEPI_PREVIEW_SECONDS` | `3` | Value | Restart | Local Whisper only: re-transcribe the buffer this often (seconds; 0 disables) so the live Runtime card shows the sentence growing. Display-only. |
+| `preview_seconds` | `VOICEPI_PREVIEW_SECONDS` | `3` | Value | Restart | Local Whisper preview interval in seconds. Zero hides both local and OpenAI Live previews. Hiding previews does not stop Live audio streaming. |
 
 ### Cloud speech-to-text (OpenAI-compatible APIs)
 
 | Key | Env var | Default | Config JSON | Live/Restart | Description |
 |---|---|---|---|---|---|
-| `stt_model` | `VOICEPI_STT_MODEL` | _(unset)_ | Nullable | Restart | Transcription model used when stt_backend=openai. Cloud providers use a model id (for example gpt-4o-mini-transcribe). In-process Nemotron accepts the verified official model id or an existing local .gguf path. For the local Hviske CUDA service with stt_provider=custom, select local:syvai/hviske-v5.3 or local:syvai/hviske-v6. |
-| `stt_base_url` | `VOICEPI_STT_BASE_URL` | `https://api.openai.com/v1` | Value | Restart | Transcription endpoint used when stt_backend=openai. Local Hviske ignores this setting and uses the on-device CUDA service. OpenAI-compatible providers use an https URL; Nemotron uses Riva gRPC (grpc://localhost:50051 or https://grpc.nvcf.nvidia.com:443). With a suitable GPU, Nemotron can use inproc://nemotron and download the verified runtime and model. For hosted multilingual Nemotron, append ?function-id=YOUR_FUNCTION_ID. |
+| `stt_model` | `VOICEPI_STT_MODEL` | _(unset)_ | Nullable | Restart | Transcription model when stt_backend=openai. OpenAI uses gpt-transcribe by default. Choose gpt-live-transcribe to stream audio during dictation. For Groq and custom servers, use the provider's model ID. For the local Hviske CUDA service with stt_provider=custom, select local:syvai/hviske-v5.3 or local:syvai/hviske-v6. |
+| `stt_base_url` | `VOICEPI_STT_BASE_URL` | `https://api.openai.com/v1` | Value | Restart | Transcription endpoint when stt_backend=openai. Use https://api.openai.com/v1 for OpenAI, or the base URL of your OpenAI-compatible provider. Local Hviske ignores this setting and uses the on-device CUDA service. |
+| `stt_keywords` | `VOICEPI_STT_KEYWORDS` | `1` | Value | Restart | Send vocabulary hints to OpenAI with gpt-transcribe or gpt-live-transcribe. Disable to omit keywords without turning off local dictionary replacements. |
 | `stt_timeout_ms` | `VOICEPI_STT_TIMEOUT_MS` | `30000` | Value | Restart | Maximum wait (ms) for an external transcription request before it is abandoned. |
 | `local_only` | `VOICEPI_LOCAL_ONLY` | _(unset)_ | Value | Restart | Block remote speech and post-processing requests and managed model downloads. Compatible loopback endpoints remain available. This setting does not control separate services. |
 
@@ -232,9 +235,9 @@ advanced guards) and so are documented by hand here:
 
 | Variable / key | Default | Values | Effect |
 |---|---|---|---|
-| `VOICEPI_STT_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | _(unset)_ | API key | Bearer token for `stt_backend=openai`. `VOICEPI_STT_API_KEY` wins; generic keys are used only for their matching provider host (`groq.com` or `openai.com`, including subdomains). Custom endpoints require `VOICEPI_STT_API_KEY` or an endpoint-specific saved key. For Nemotron, map an NVIDIA key into `VOICEPI_STT_API_KEY` for the current process (the app deliberately does not treat an arbitrary `NVIDIA_API_KEY` as a generic key). The native UI and CLI can read provider keys from the **OS credential store** or its `api-keys.json` fallback; environment variables remain the portable headless option. **Never** stored in `config.json`. |
+| `VOICEPI_STT_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | _(unset)_ | API key | `VOICEPI_STT_API_KEY` wins. Generic keys apply only to matching providers. Custom endpoints require `VOICEPI_STT_API_KEY` or an endpoint-specific saved key. The UI and CLI can read keys from the OS credential store or its `api-keys.json` fallback. Never put keys in `config.json`. |
 | `VOICEPI_POST_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` | _(unset)_ | API key | Bearer token for cloud post-processing. `VOICEPI_POST_API_KEY` takes precedence; otherwise the runtime can reuse the resolved Cloud STT key when endpoint provenance matches. |
-| `stt_provider` (`config.json`) | `openai` | `openai` \| `groq` \| `custom` \| `nemotron` | When you switch to Nemotron, the app selects local multilingual inference if the model fits. Otherwise it selects NVIDIA's hosted English endpoint. Check the endpoint before testing or dictating. |
+| `stt_provider` (`config.json`) | `openai` | `openai` \| `groq` \| `custom` | Choose the provider for `stt_backend=openai`. Check the endpoint before testing or dictating. |
 | `ui_theme` (`config.json`) | `dark` | `dark` \| `light` | Rust settings UI visual theme. UI-only; does not restart dictation or affect the native runtime. |
 | `XKB_DEFAULT_LAYOUT` | _(unset)_ | XKB layout name | Fallback keyboard layout for keycode-based typing on Wayland. Set `VOICEPI_XKB_LAYOUT` explicitly if the keyboard layout differs from the fallback. |
 | `VOICEPI_NO_COLOR` / `NO_COLOR` | _(unset)_ | any non-empty | Disable ANSI styling for interactive terminal status lines. Piped output, logs, JSON and the Rust UI stay plain automatically. |
@@ -433,7 +436,7 @@ export VOICEPI_STT_API_KEY="gsk_..."   # or GROQ_API_KEY
 Notes:
 
 - **OpenAI variant:** `stt_base_url=https://api.openai.com/v1` (the default, so
-  you can omit it), `stt_model=gpt-4o-mini-transcribe`, key in `OPENAI_API_KEY`
+  you can omit it), `stt_model=gpt-transcribe`, key in `OPENAI_API_KEY`
   or `VOICEPI_STT_API_KEY`.
 - **Key precedence:** `VOICEPI_STT_API_KEY` wins. `GROQ_API_KEY` is used only for
   Groq hosts, and `OPENAI_API_KEY` only for OpenAI hosts. Neither generic key
@@ -894,7 +897,7 @@ External writers must also be stopped before maintenance.
 | `--lang CODE` | `$VOICEPI_LANG` | ISO 639-1 code | Force language for this run. Omit to auto-detect. |
 | `--autodetect` | off | — | Force language auto-detect (overrides `--lang`/`VOICEPI_LANG`). |
 | `--prompt TEXT` | `$VOICEPI_INITIAL_PROMPT` | free text (~1024 chars), or `""` to disable | Domain-vocabulary hint seeded into Whisper's initial prompt for this run, e.g. `--prompt "Kubernetes, Proxmox, LiteLLM, ansible"`. Wins over `VOICEPI_INITIAL_PROMPT` / the saved `initial_prompt` setting and stays authoritative for the whole session (a live config reload won't override it). Pass `--prompt ""` to disable the hint for this run. |
-| `--device D` | `$VOICEPI_DEVICE` | `auto` \| `vulkan` \| `cuda` | Compute device for local STT. Whisper requires a Vulkan-capable build; `cuda` selects the in-process Nemotron CUDA runtime where its platform asset exists. The legacy `cpu` value is still recognized but is rejected for local transcription, with a message explaining the GPU requirement. |
+| `--device D` | `$VOICEPI_DEVICE` | `auto` \| `vulkan` \| `cuda` | Local Whisper requires a Vulkan-capable build. The legacy `cuda` value maps to `vulkan`. Local transcription does not support `cpu`. |
 | `--type` | `$VOICEPI_INJECT_MODE` or off | — | Type the transcript instead of pasting it. Wayland uses an available typing helper. |
 | `--paste` | `$VOICEPI_INJECT_MODE` or off | — | Force native clipboard paste: copies text to the system clipboard, then sends the platform paste shortcut (Ctrl+V or Ctrl+Shift+V for terminals). Wayland uses the configured native helper chain; Windows and X11 use their native injection backends. If the previous clipboard could be read, it is restored after a short delay — but only when the clipboard still holds the injected text (your own copy in the meantime is never overwritten). On Windows a rich selection (HTML, RTF, images, Office data) is restored with all of its formats; a selection that cannot be saved (private or GDI-object formats, over 32 MiB) is left untouched, so paste fails and `auto` types instead. |
 | `--no-type` | `$VOICEPI_INJECT_MODE` or off | — | Print the transcription only, don't inject (testing). |
@@ -927,10 +930,7 @@ Valid final rows do not require a trailing newline. These read limits do not
 delete or truncate the stored history; retention remains unlimited by default.
 
 For Whisper upgrade compatibility, a saved `device: "cuda"` value and the
-legacy `--device=cuda` CLI spelling are canonicalized to `vulkan`. In-process
-Nemotron preserves `cuda` and selects its separately pinned CUDA runtime where
-the platform supports it; unsupported targets reject the value. New Whisper
-configuration should use `vulkan` directly.
+legacy `--device=cuda` CLI spelling map to `vulkan`. Use `vulkan` in new configurations.
 
 ## How to set them, per environment
 
@@ -972,125 +972,18 @@ Save the OpenAI key in **Settings > Speech**. For a headless session, use your s
 
 ```powershell
 $env:VOICEPI_STT_BACKEND = "openai"
-$env:VOICEPI_STT_MODEL = "gpt-4o-mini-transcribe"
+$env:VOICEPI_STT_MODEL = "gpt-transcribe"
 wd run
 ```
 
-For Groq cloud transcription, use the Rust UI Speech tab: set
-`STT backend = openai`, set `Cloud STT provider = groq`, enter the API key, and
+For Groq transcription, open **Speech**, select **Groq** under **Online**, enter the API key, and
 click **Save API key**. The key is stored in the OS credential store when
 available and may also use the documented `api-keys.json` fallback, but it is
 never written to `config.json`. For terminal use, see the Groq example in Recipe B.
 
-#### NVIDIA Nemotron keys and endpoints
-
-Nemotron has two different credentials, depending on where the model runs:
-
-- **Local NIM/Docker:** `NGC_API_KEY` is only used by Docker/NIM to pull the
-  container and download its model artifacts. The dictation app does not need
-  that key when it sends audio to the loopback Riva gRPC endpoint
-  `grpc://localhost:50051`.
-- **Hosted NVIDIA Build/NVCF:** use the NVIDIA function API key issued from
-  [NVIDIA Build's Nemotron ASR page](https://build.nvidia.com/nvidia/nemotron-asr-streaming/api).
-  In the Speech tab choose `Cloud STT`, provider
-  `Nemotron 3.5 ASR (NVIDIA NIM)`, paste the key, and click **Save API key**.
-  The key is stored in the OS credential store (or the local
-  `api-keys.json` fallback), never in `config.json`.
-
-For a fully local, in-process deployment (no Docker, NIM server, API key, or
-network request after first-run setup), choose the Nemotron provider and the
-**Multilingual / Auto** profile in the Speech tab if your system has a
-supported GPU. That profile sets `inproc://nemotron`; the app downloads the
-official [NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp) runtime
-and the pinned multilingual GGUF into the per-user cache and verifies both
-with SHA-256. The **Local Nemotron model** field remains editable after
-selecting this profile; enter an existing absolute `.gguf` path there to use
-a developer-managed model.
-The equivalent explicit
-configuration is:
-
-```powershell
-wd config set stt_backend whisper
-wd config set stt_provider nemotron
-wd config set stt_base_url inproc://nemotron
-wd config set stt_model nvidia/nemotron-3.5-asr-streaming-0.6b
-wd config set stt_backend openai
-```
-
-The Speech tab labels this as **Local Nemotron model**. `Language=Auto` is sent
-as the explicit multilingual `auto` hint, while `da`, `en`, `de`, and the other
-compact values are expanded to the regional Nemotron locale. An absolute
-`.gguf` path can select a custom model. The runtime must come from the
-verified managed accelerator archive; see [offline setup](STT_BACKENDS.md#in-process-nemotron).
-**Test local model** checks whether the runtime and model load without
-recording or transcribing audio. With `local_only=true`, the model and runtime
-must already be installed locally because automatic downloads are blocked.
-
-For a one-session PowerShell test, keep the NVIDIA key out of persistent
-`setx` values and map it to whisper-dictate's provider-scoped variable:
-
-```powershell
-$env:VOICEPI_STT_BACKEND = "openai"
-# stt_provider is a config.json/UI key (not a worker env override):
-wd config set stt_provider nemotron
-$env:VOICEPI_STT_API_KEY = $env:NVIDIA_API_KEY
-```
-
-The normal Nemotron transcription URL is the local Riva gRPC URL:
-
-```powershell
-$env:VOICEPI_STT_BASE_URL = "grpc://localhost:50051"
-# Multilingual profile (recommended for Language=Auto):
-$env:VOICEPI_STT_MODEL = "nvidia/nemotron-3.5-asr-streaming-0.6b"
-```
-
-The Speech tab also offers Nemotron's English-only profile:
-`nvidia/nemotron-speech-streaming-en-0.6b`. Selecting it sets the endpoint to
-NVIDIA's public hosted NVCF service and makes Language explicitly English; a
-saved Nemotron API key is required. You can edit the endpoint afterwards to
-target a user-managed local NIM deployed with `NIM_TAGS_SELECTOR=type=en-US`.
-Keep
-`nvidia/nemotron-3.5-asr-streaming-0.6b` with `NIM_TAGS_SELECTOR=type=multi`
-when utterances can switch languages or Language is set to Auto. The UI keeps
-compact language values such as `en` and `da` for compatibility with local
-Whisper, then sends Nemotron regional values (`en-US`, `da-DK`) on its gRPC
-wire. Saving a hand-edited English-profile config with Auto (or another
-non-English hint) is rejected. A custom hosted NVCF function id still selects
-its own deployed profile; edit the endpoint after choosing a profile when you
-need to retain a custom deployment.
-
-Publish the local Riva port with `NIM_GRPC_API_PORT=50051` and use
-`grpc://localhost:50051` for both the Test API and live dictation. Port 9000 is
-NIM's HTTP/WebSocket surface and is not a valid URL for this application's
-Nemotron streaming client.
-
-NVIDIA's hosted endpoint is Riva gRPC, not `/models` or
-`/audio/transcriptions`. For **Test API and live dictation**, edit the Nemotron
-URL in the Speech tab and save it as `https://grpc.nvcf.nvidia.com:443` (or
-persist it with `wd config set stt_base_url https://grpc.nvcf.nvidia.com:443`):
-
-```powershell
-wd config set stt_base_url https://grpc.nvcf.nvidia.com:443
-```
-
-The Speech-tab Test API reads the persisted settings object; a temporary
-`VOICEPI_STT_BASE_URL` environment variable affects a headless/managed runtime
-but does not change what that button probes. The test sends a small real
-`StreamingRecognize` smoke request with the selected language and function,
-then reports the returned text. A successful request with no recognized text
-still proves the endpoint and credentials accepted the protocol. The public
-hosted Build function is currently English-only; the multilingual model
-dropdown cannot change it. For a multilingual hosted deployment, append its
-NVCF function id to the URL:
-`https://grpc.nvcf.nvidia.com:443?function-id=YOUR_FUNCTION_ID`.
-
-`NGC_API_KEY` and `NVIDIA_API_KEY` are different credentials: the former lets
-Docker/NIM pull the image and model artifacts, while the latter authorizes a
-hosted Build/NVCF function call. A `401`/`403` from NGC indicates a missing
-model entitlement; `TensorRT is not available` or a missing `libcuda.so` in a
-local container indicates Docker/WSL2 GPU setup instead. See
-[`STT_BACKENDS.md`](STT_BACKENDS.md#nemotron-credential-and-startup-errors)
-for a short troubleshooting checklist.
+For streaming dictation, select [OpenAI – Live](STT_BACKENDS.md#choose-an-openai-mode).
+Audio leaves your computer while you speak, including audio you later cancel.
+For mixed Danish and English, select `lang=da,en` on OpenAI.
 
 For hosted text cleanup, save the post-processing key in Settings or supply `VOICEPI_POST_API_KEY` through your secret manager.
 For a single PowerShell session, use:
@@ -1122,8 +1015,7 @@ setx VOICEPI_STT_BASE_URL http://localhost:8000/v1
 setx VOICEPI_STT_MODEL Systran/faster-whisper-large-v3
 ```
 
-In the Rust UI Speech tab choose `Speech engine = Cloud STT`,
-`Cloud STT provider = Custom (OpenAI-compatible)`, set the API URL to
+In **Speech**, select **Custom endpoint** under **Advanced**. Set the API URL to
 `http://localhost:8000/v1`, and set the model name expected by the server. A
 loopback URL is allowed even when `VOICEPI_LOCAL_ONLY=1` because audio stays on
 the machine.
@@ -1194,6 +1086,23 @@ wd dictionary suggest-replacements benchmark\results.jsonl
 On Windows, the Settings UI exposes the same suggestion flow on the Dictionary
 tab. Pick a benchmark/history JSONL file, review the proposed replacements, and
 apply them to the configured dictionary when they look correct.
+
+### Read selected text aloud
+
+In **Settings > Speech**, open **Read selection aloud**. Save an OpenAI API key
+or set `OPENAI_API_KEY`. Choose a voice and a dedicated shortcut such as
+`ctrl+shift+f8`. Save your changes. Leave the shortcut blank to disable the feature.
+
+With the desktop app open, select up to 3,000 characters in another application
+and press the shortcut. Playback uses the default audio output.
+Press the same shortcut again to stop playback. The voice is AI-generated.
+OpenAI receives the selected text and charges for audio generation. Stopping
+playback cannot recall text already sent. Local-only mode blocks the request.
+The shortcut uses OpenAI even if you dictate with another provider.
+
+The selected application must expose its selection through Windows UI Automation
+or Linux AT-SPI. The app does not read old clipboard contents as a substitute.
+On Wayland, the global shortcut requires access to keyboard input devices.
 
 ### Benchmark corpus
 
@@ -1377,8 +1286,7 @@ Local Whisper runs whisper.cpp inside the Rust binary and needs a build with
 to request it explicitly, or use `auto`. A CPU-only build or unsuitable GPU
 produces an error rather than a CPU fallback. CPU is not an option for local
 inference in Speech settings. Change a legacy `device: "cpu"` setting to a
-supported GPU device or explicitly configure an external provider. In-process
-Nemotron also requires a supported GPU.
+supported GPU device or explicitly configure an external provider.
 
 ## Quick recommendations
 

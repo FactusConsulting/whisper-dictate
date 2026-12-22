@@ -47,7 +47,10 @@ fn explicit_clear_marker_blocks_benchmark_ambient_fallback() {
     std::env::set_var("VOICEPI_LANG", "da");
     let resolved = BTreeMap::from([("VOICEPI_LANG".to_owned(), String::new())]);
 
-    let value = env_lookup(&resolved)("VOICEPI_LANG");
+    let runtime = RuntimeSettingsSnapshot::from_pairs(resolved).unwrap();
+    let value = runtime
+        .value("VOICEPI_LANG")
+        .filter(|lang| !lang.is_empty());
 
     restore("VOICEPI_LANG", previous);
     assert_eq!(value, None);
@@ -73,13 +76,19 @@ fn benchmark_dictionary_uses_resolved_path_and_honors_clear_marker() {
         ),
         ("VOICEPI_DICTIONARY_ENABLED".to_owned(), "1".to_owned()),
     ]);
-    let loaded = crate::dictionary::load_session_dictionary_with(&env_lookup(&resolved_path));
+    let snapshot = RuntimeSettingsSnapshot::from_pairs(resolved_path).unwrap();
+    let loaded = crate::dictionary::load_session_dictionary_with(&|key| {
+        snapshot.value(key).map(str::to_owned)
+    });
     assert_eq!(loaded.dictionary.terms, ["Factus"]);
     assert_eq!(loaded.dictionary.replacements.len(), 1);
     assert_eq!(loaded.dictionary.replacements[0].from, "factors");
 
     let cleared = BTreeMap::from([("VOICEPI_DICTIONARY".to_owned(), String::new())]);
-    let suppressed = crate::dictionary::load_session_dictionary_with(&env_lookup(&cleared));
+    let snapshot = RuntimeSettingsSnapshot::from_pairs(cleared).unwrap();
+    let suppressed = crate::dictionary::load_session_dictionary_with(&|key| {
+        snapshot.value(key).map(str::to_owned)
+    });
     restore_all(previous);
 
     assert!(suppressed.dictionary.terms.is_empty());
@@ -104,8 +113,14 @@ fn explicit_clear_markers_reach_the_local_whisper_builder() {
         ("VOICEPI_INITIAL_PROMPT".to_owned(), String::new()),
     ]);
 
-    let backend = build_local_whisper_backend(&empty_dictionary(), &env_lookup(&resolved))
-        .unwrap_or_else(|_| panic!("local Whisper builder should accept a dummy lazy model path"));
+    let runtime =
+        RuntimeSettingsSnapshot::from_pairs_with_ambient(resolved, |key| std::env::var(key).ok())
+            .unwrap();
+    let (backend, _) =
+        crate::speech_backend::build_local(&runtime, &Usage::Recording(&empty_dictionary()))
+            .unwrap_or_else(|_| {
+                panic!("local Whisper builder should accept a dummy lazy model path")
+            });
 
     assert_eq!(backend.config().language, None);
     assert_eq!(backend.config().initial_prompt, None);
@@ -122,49 +137,17 @@ fn local_whisper_benchmark_uses_the_resolved_model_over_the_shell_model() {
     std::env::set_var(MODEL_NAME_ENV, "stale-shell-model");
     let resolved = BTreeMap::from([(MODEL_NAME_ENV.to_owned(), "invalid-saved-model".to_owned())]);
 
-    let result = build_local_whisper_backend(&empty_dictionary(), &env_lookup(&resolved));
+    let runtime = RuntimeSettingsSnapshot::from_pairs(resolved).unwrap();
+    let result =
+        crate::speech_backend::build_local(&runtime, &Usage::Recording(&empty_dictionary()));
     restore_all(previous);
 
-    let Err(NativeBenchError::Other(error)) = result else {
+    let Err(error) = result else {
         panic!("unknown saved model should fail");
     };
     assert!(error
         .to_string()
         .contains("unknown Whisper model `invalid-saved-model`"));
-}
-
-#[cfg(feature = "nemotron-local")]
-#[test]
-fn in_process_nemotron_benchmark_builds_the_local_backend() {
-    let directory = tempfile::tempdir().expect("temporary benchmark Nemotron assets");
-    let model = directory.path().join("model.gguf");
-    let library = directory.path().join("nemo_speech_asr_c.dll");
-    std::fs::write(&model, b"fixture model").expect("write model");
-    std::fs::write(&library, b"fixture runtime").expect("write runtime");
-    let resolved = BTreeMap::from([
-        (
-            "VOICEPI_STT_BASE_URL".to_owned(),
-            "inproc://nemotron".to_owned(),
-        ),
-        ("VOICEPI_STT_MODEL".to_owned(), model.display().to_string()),
-        ("VOICEPI_DEVICE".to_owned(), "auto".to_owned()),
-        (
-            "VOICEPI_NEMOTRON_LIBRARY".to_owned(),
-            library.display().to_string(),
-        ),
-    ]);
-    let spec = super::BackendSpec {
-        raw: "openai".to_owned(),
-        backend: "openai".to_owned(),
-        model: None,
-    };
-
-    let backend = build_backend(&spec, &env_lookup(&resolved), &empty_dictionary(), "");
-
-    assert!(
-        backend.is_ok(),
-        "the in-process marker must bypass CloudDyn without a provider"
-    );
 }
 
 fn empty_dictionary() -> SessionDictionary {
@@ -295,6 +278,7 @@ fn run_one_item_records_missing_audio_as_skip() {
         &spec,
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     let map = event.as_object().unwrap();
     assert_eq!(map["benchmark_skipped"].as_bool(), Some(true));
@@ -320,6 +304,7 @@ fn run_one_item_success_populates_scoring_and_elapsed() {
         &spec,
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     let map = event.as_object().unwrap();
     assert_eq!(map["benchmark_success"].as_bool(), Some(true));
@@ -331,13 +316,11 @@ fn run_one_item_success_populates_scoring_and_elapsed() {
 #[test]
 fn run_one_item_reports_the_cause_of_a_measured_transcription_failure() {
     struct FailingBackend;
-    impl AnyTranscribeBackend for FailingBackend {
+    impl TranscribeBackend for FailingBackend {
         fn transcribe(&self, pcm: &[f32], _: u32) -> Result<TranscribeResult, TranscribeError> {
             let metrics = crate::audio_dsp::capture_metrics(pcm, &Default::default());
             Err(TranscribeError::Backend("model unavailable".into()).with_audio(metrics))
         }
-
-        fn apply_item_language(&self, _: Option<&str>) {}
     }
 
     let tmp = tempfile::tempdir().unwrap();
@@ -353,6 +336,7 @@ fn run_one_item_reports_the_cause_of_a_measured_transcription_failure() {
         },
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     assert_eq!(event["benchmark_success"], false);
     assert_eq!(
@@ -381,6 +365,7 @@ fn run_one_item_raw_text_falls_back_to_transcript_when_absent() {
         &spec,
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     let map = event.as_object().unwrap();
     assert_eq!(map["raw_text"].as_str(), Some("hello world"));
@@ -407,6 +392,7 @@ fn run_one_item_applies_per_item_language_hint() {
         &spec,
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     assert_eq!(
         backend.last_language.lock().unwrap().as_deref(),
@@ -420,11 +406,25 @@ fn run_one_item_applies_per_item_language_hint() {
         &spec,
         &empty_dictionary(),
         &passthrough_post(),
+        false,
     );
     assert_eq!(
         backend.last_language.lock().unwrap().as_deref(),
         Some("da"),
         "Danish row must set language override to 'da'"
+    );
+    let _ = run_one_item(
+        &da,
+        &audio_da,
+        &backend,
+        &spec,
+        &empty_dictionary(),
+        &passthrough_post(),
+        true,
+    );
+    assert_eq!(
+        backend.last_language.lock().unwrap().as_deref(),
+        Some("da,en")
     );
 }
 
@@ -460,6 +460,7 @@ fn run_one_item_applies_dictionary_replacements() {
         &spec,
         &dictionary,
         &passthrough_post(),
+        false,
     );
     let map = event.as_object().unwrap();
     assert_eq!(map["text"].as_str(), Some("Claude Code virker"));
@@ -499,6 +500,7 @@ fn scoring_and_reporting_agree_on_a_small_run() {
         &spec,
         &dictionary,
         &post,
+        false,
     ));
     let ev_b = scoring_event_from(&run_one_item(
         &items[1],
@@ -507,6 +509,7 @@ fn scoring_and_reporting_agree_on_a_small_run() {
         &spec,
         &dictionary,
         &post,
+        false,
     ));
     let summary = summarize_results(&[ev_a, ev_b]);
     assert_eq!(summary.total, 2);
@@ -570,15 +573,12 @@ fn run_with_writer_captures_summary_line_to_buffer() {
         "VOICEPI_STT_API_KEY",
         "OPENAI_API_KEY",
         "GROQ_API_KEY",
-        "VOICEPI_LOCAL_ONLY",
-        "VOICEPI_STT_MODEL",
+        "VOICEPI_CONFIG",
     ]);
-    std::env::set_var("VOICEPI_STT_BACKEND", "openai");
-    // Supply a fake API key so the pre-flight validation passes; the fixed
-    // backend below is stubbed via the cloud-configured build path returning
-    // an error on transcribe (no network), which the runner records as a
-    // failed row — the summary line still emits.
-    std::env::set_var("VOICEPI_STT_API_KEY", "test-key");
+    // Keep the silence fixture local even if the user's provider is configured.
+    let config = tmp.path().join("config.json");
+    std::fs::write(&config, r#"{"stt_backend":"openai","stt_provider":"custom","stt_base_url":"http://127.0.0.1:1/v1","stt_model":"fixture","local_only":true}"#).unwrap();
+    std::env::set_var("VOICEPI_CONFIG", config);
     let mut buf: Vec<u8> = Vec::new();
     let _ = super::run_with_writer(&items, tmp.path(), &mut buf);
     restore_all(prev);
@@ -629,63 +629,28 @@ fn run_with_writer_rejects_cloud_backend_without_api_key() {
         "OPENAI_API_KEY",
         "GROQ_API_KEY",
         "VOICEPI_STT_BASE_URL",
+        "VOICEPI_CONFIG",
+        "VOICEPI_STT_MODEL",
     ]);
-    std::env::set_var("VOICEPI_STT_BACKEND", "openai");
+    // An override to an unsaved endpoint cannot inherit the user's custom key.
+    let config = tmp.path().join("config.json");
+    std::fs::write(
+        &config,
+        r#"{"stt_backend":"openai","stt_provider":"custom","stt_model":"fixture"}"#,
+    )
+    .unwrap();
+    std::env::set_var("VOICEPI_CONFIG", config);
+    std::env::set_var("VOICEPI_STT_BASE_URL", "https://example.invalid/v1");
     let mut buf: Vec<u8> = Vec::new();
     let result = super::run_with_writer(&items, tmp.path(), &mut buf);
     restore_all(prev);
     match result {
         Err(NativeBenchError::Other(err)) => {
             let msg = err.to_string();
-            assert!(
-                msg.contains("openai benchmark backend requires a cloud API key"),
-                "got: {msg}"
-            );
+            assert!(msg.contains("requires a saved API key"), "got: {msg}");
         }
         _ => panic!("expected Other error for missing cloud key"),
     }
-}
-
-#[cfg(feature = "nemotron-local")]
-#[test]
-fn providerless_in_process_nemotron_benchmark_rejects_cpu_before_transcription() {
-    let _guard = crate::test_env_lock::lock_env();
-    let tmp = tempfile::tempdir().unwrap();
-    let audio = tiny_wav(tmp.path(), "nemotron.wav");
-    let items = [item("nemotron", "hello world", audio)];
-    let config = tmp.path().join("providerless.json");
-    std::fs::write(&config, "{}").expect("write providerless config");
-    let previous = snapshot_clear(&[
-        "VOICEPI_CONFIG",
-        "VOICEPI_STT_BACKEND",
-        "VOICEPI_STT_PROVIDER",
-        "VOICEPI_STT_BASE_URL",
-        "VOICEPI_STT_MODEL",
-        "VOICEPI_STT_API_KEY",
-        "VOICEPI_DEVICE",
-        "VOICEPI_NEMOTRON_LIBRARY",
-        "VOICEPI_LOCAL_ONLY",
-        "OPENAI_API_KEY",
-        "GROQ_API_KEY",
-    ]);
-    std::env::set_var("VOICEPI_CONFIG", &config);
-    std::env::set_var("VOICEPI_STT_BACKEND", "openai");
-    std::env::set_var("VOICEPI_STT_BASE_URL", "inproc://nemotron");
-    std::env::set_var("VOICEPI_DEVICE", "cpu");
-    let mut buf = Vec::new();
-    let result = super::run_with_writer(&items, tmp.path(), &mut buf);
-    restore_all(previous);
-
-    let Err(NativeBenchError::Other(error)) = result else {
-        panic!("expected local Nemotron to reject the CPU device");
-    };
-    assert!(
-        error
-            .to_string()
-            .contains("CPU inference is not allowed for local Nemotron"),
-        "{error}"
-    );
-    assert!(buf.is_empty(), "device refusal must precede benchmark rows");
 }
 
 /// Per-spec model qualifiers are rejected so rows cannot be mislabeled by a

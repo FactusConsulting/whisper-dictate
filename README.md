@@ -17,6 +17,11 @@ The published Linux and Nix packages do not include Vulkan support for Whisper.
 Choose a [supported speech backend](docs/STT_BACKENDS.md) before downloading a model.
 The app does not switch to a hosted provider automatically.
 
+For online dictation, choose **OpenAI – Accurate** to send each completed recording or **OpenAI – Live** to stream while you speak.
+Both support Danish and English in the same recording and can use your dictionary as vocabulary hints.
+To hear selected text, set a [read-aloud shortcut](docs/CONFIGURATION.md#read-selected-text-aloud).
+These options require an OpenAI API key and incur charges.
+
 ## Start dictating
 
 1. **Install**

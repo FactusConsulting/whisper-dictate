@@ -21,8 +21,12 @@ fn prompt_falls_back_to_base_and_static_terms_without_override() {
     let terms = vec!["Codex".to_owned()];
 
     assert_eq!(
-        slots.prompt(Some("base"), &terms),
+        slots.prompt_parts(Some("base"), &terms, true),
         (Some("base".to_owned()), terms.clone())
+    );
+    assert_eq!(
+        slots.prompt(Some("base"), &terms),
+        (Some("base\nVocabulary: Codex".to_owned()), terms)
     );
     assert_eq!(slots.prompt(None, &[]), (None, Vec::new()));
 }

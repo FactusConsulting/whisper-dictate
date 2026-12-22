@@ -7,8 +7,7 @@ use anyhow::{anyhow, Result};
 
 use crate::config::settings::AppSettings;
 use crate::whisper::device_options::{
-    available_device_values, is_device_supported, is_device_supported_for_provider,
-    missing_device_hint,
+    available_device_values, is_device_supported, missing_device_hint,
 };
 
 impl AppSettings {
@@ -23,11 +22,6 @@ impl AppSettings {
     /// Reject values outside the allowed set for each enum-like field.
     fn validate_choices(&self) -> Result<()> {
         self.validate_schema_choices()?;
-        validate_choice(
-            "stt_provider",
-            &self.stt_provider,
-            &["groq", "openai", "custom", "nemotron"],
-        )?;
         // `device` is enum-checked against the *build-filtered* option set so
         // `wd config set device vulkan` on a CPU-only binary fails
         // loudly instead of silently accepting a value that Whisper will just
@@ -40,15 +34,6 @@ impl AppSettings {
             // cloud backend on a CPU-only build does not make unrelated
             // Settings saves fail.
             validate_choice("device", &self.device, &["auto", "vulkan", "cuda", "cpu"])?;
-            if self.stt_provider.eq_ignore_ascii_case("nemotron")
-                && crate::cloud_api::is_nemotron_in_process_endpoint(&self.stt_base_url)
-                && !is_device_supported_for_provider(&self.device, &self.stt_provider)
-            {
-                return Err(anyhow!(
-                    "device value {:?} is not supported by the Nemotron runtime on this platform",
-                    self.device
-                ));
-            }
         } else {
             validate_device(&self.device)?;
         }
@@ -84,39 +69,39 @@ impl AppSettings {
         Ok(())
     }
 
-    /// Enforce the URL/model fields required when a cloud backend or an active
-    /// post-processor is selected.
-    fn validate_backend_requirements(&self) -> Result<()> {
-        if self.stt_backend == "openai" {
-            if crate::cloud_api::hviske_local::LocalModel::from_alias(&self.stt_model).is_some() {
-                validate_choice(
-                    "stt_provider for local Hviske",
-                    &self.stt_provider,
-                    &["custom"],
-                )?;
-            } else {
-                // NVIDIA's hosted Nemotron endpoint is Riva gRPC and the vendor's
-                // quick-start documents it as a bare `grpc.nvcf.nvidia.com:443`
-                // authority. Keep the normal HTTP URL guard for every other
-                // provider, but allow that provider-scoped gRPC spelling so the
-                // Speech-tab Test API can normalize it to TLS.
-                let bare_nemotron_grpc = crate::cloud_api::is_nemotron_provider(&self.stt_provider)
-                    && crate::cloud_api::is_nemotron_grpc_endpoint(
-                        "nemotron 3.5 asr",
-                        self.stt_base_url.trim(),
-                    );
-                let nemotron_in_process =
-                    crate::cloud_api::is_nemotron_provider(&self.stt_provider)
-                        && crate::cloud_api::is_nemotron_in_process_endpoint(&self.stt_base_url);
-                if !bare_nemotron_grpc && !nemotron_in_process {
-                    validate_http_url("stt_base_url", &self.stt_base_url)?;
-                }
-                if self.stt_model.trim().is_empty() {
-                    return Err(anyhow!("stt_model is required when stt_backend is openai"));
-                }
-                self.validate_nemotron_profile_language()?;
-            }
+    pub(crate) fn validate_stt(&self) -> Result<()> {
+        validate_choice("stt_backend", &self.stt_backend, &["whisper", "openai"])?;
+        validate_stt_provider(&self.stt_provider)?;
+        let official = self.uses_official_openai_stt();
+        if self.lang.contains(',') && (!official || self.lang != "da,en") {
+            return Err(anyhow!(
+                "lang accepts one language code, or da,en for mixed Danish and English on OpenAI"
+            ));
         }
+        if self.stt_backend == "whisper" {
+            return Ok(());
+        }
+        if crate::cloud_api::hviske_local::LocalModel::from_alias(&self.stt_model).is_some() {
+            return validate_choice(
+                "stt_provider for local Hviske",
+                &self.stt_provider,
+                &["custom"],
+            );
+        }
+        validate_http_url("stt_base_url", &self.stt_base_url)?;
+        if self.stt_model.trim().is_empty() {
+            return Err(anyhow!("stt_model is required when stt_backend is openai"));
+        }
+        crate::cloud_api::validate_transcription_model(
+            &self.stt_provider,
+            &self.stt_base_url,
+            &self.stt_model,
+        )
+        .map_err(|err| anyhow!("stt_model: {err}"))
+    }
+
+    fn validate_backend_requirements(&self) -> Result<()> {
+        self.validate_stt()?;
         if matches!(self.post_processor.as_str(), "ollama" | "openai" | "groq") {
             validate_http_url("post_base_url", &self.post_base_url)?;
             if self.post_model.trim().is_empty() {
@@ -159,6 +144,13 @@ fn validate_device(value: &str) -> Result<()> {
         "device must be one of {}; got {value:?}{hint}",
         allowed.join(", "),
     ))
+}
+
+pub(super) fn validate_stt_provider(provider: &str) -> Result<()> {
+    if !matches!(provider, "openai" | "groq" | "custom") {
+        return Err(anyhow!("stt_provider must be one of openai, groq, custom"));
+    }
+    Ok(())
 }
 
 fn validate_choice(name: &str, value: &str, allowed: &[&str]) -> Result<()> {
@@ -322,7 +314,7 @@ mod tests {
         let settings = AppSettings {
             stt_backend: "openai".to_owned(),
             stt_base_url: "https://api.openai.com/v1".to_owned(),
-            stt_model: "whisper-1".to_owned(),
+            stt_model: crate::cloud_api::OPENAI_MODEL.to_owned(),
             device: "cuda".to_owned(),
             ..AppSettings::default()
         };
@@ -342,152 +334,36 @@ mod tests {
     }
 
     #[test]
-    fn cloud_settings_accept_nemotron_nim_provider() {
-        let settings = AppSettings {
+    fn mixed_language_requires_a_supported_official_openai_model() {
+        let mut settings = AppSettings {
             stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "grpc://localhost:50051".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
+            stt_model: crate::cloud_api::OPENAI_MODEL.to_owned(),
+            lang: "da,en".to_owned(),
             ..AppSettings::default()
         };
         settings.validate().unwrap();
-    }
-
-    #[test]
-    fn cloud_settings_reject_english_nemotron_profile_with_auto_language() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "grpc://localhost:50051".to_owned(),
-            stt_model: "nvidia/nemotron-speech-streaming-en-0.6b".to_owned(),
-            lang: String::new(),
-            ..AppSettings::default()
-        };
-        let error = settings.validate().unwrap_err().to_string();
-        assert!(error.contains("requires Language=English"));
-    }
-
-    #[test]
-    fn cloud_settings_accept_english_nemotron_profile_with_english_language() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "grpc://localhost:50051".to_owned(),
-            stt_model: "nvidia/nemotron-speech-streaming-en-0.6b".to_owned(),
-            lang: "en".to_owned(),
-            ..AppSettings::default()
-        };
+        settings.stt_model = crate::cloud_api::OPENAI_LIVE_MODEL.to_owned();
         settings.validate().unwrap();
-    }
-
-    #[test]
-    fn cloud_settings_custom_provider_can_use_nemotron_named_model() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "custom".to_owned(),
-            stt_base_url: "http://localhost:8000/v1".to_owned(),
-            stt_model: "nvidia/nemotron-speech-streaming-en-0.6b".to_owned(),
-            lang: String::new(),
-            ..AppSettings::default()
-        };
-        settings.validate().unwrap();
-    }
-
-    #[test]
-    fn cloud_settings_accept_nemotron_bare_hosted_grpc_endpoint() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "grpc.nvcf.nvidia.com:443".to_owned(),
-            stt_model: "nvidia/nemotron-speech-streaming-en-0.6b".to_owned(),
-            lang: "en".to_owned(),
-            ..AppSettings::default()
-        };
-        settings.validate().unwrap();
-    }
-
-    #[test]
-    fn cloud_settings_reject_hosted_default_for_nemotron_multilingual_profile() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "https://grpc.nvcf.nvidia.com:443".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            ..AppSettings::default()
-        };
-        let error = settings.validate().unwrap_err().to_string();
-        assert!(error.contains("English-only"));
-        assert!(error.contains("function-id"));
-    }
-
-    #[test]
-    fn cloud_settings_accept_hosted_custom_function_for_nemotron_multilingual_profile() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "https://grpc.nvcf.nvidia.com:443?function-id=multi-function".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            lang: "da".to_owned(),
-            ..AppSettings::default()
-        };
-        settings.validate().unwrap();
-    }
-
-    #[test]
-    fn cloud_settings_reject_unsupported_nemotron_multilingual_locale() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "grpc://localhost:50051".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            lang: "en-AU".to_owned(),
-            ..AppSettings::default()
-        };
-        let error = settings.validate().unwrap_err().to_string();
-        assert!(error.contains("supported locale"));
-    }
-
-    #[test]
-    fn cloud_settings_reject_legacy_nemotron_http_port() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "http://localhost:9000/v1".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            ..AppSettings::default()
-        };
-        let error = settings.validate().unwrap_err().to_string();
-        assert!(error.contains("Riva gRPC"));
-        assert!(error.contains("50051"));
-    }
-
-    #[test]
-    fn cloud_settings_reject_arbitrary_http_url_for_nemotron() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            stt_base_url: "https://example.test/v1".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            ..AppSettings::default()
-        };
-        let error = settings.validate().unwrap_err().to_string();
-        assert!(error.contains("requires a Riva gRPC endpoint"));
-    }
-
-    #[test]
-    fn nemotron_guard_recognizes_human_readable_runtime_provider_label() {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "Nemotron 3.5 ASR (NVIDIA NIM)".to_owned(),
-            stt_base_url: "https://example.test/v1".to_owned(),
-            stt_model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-            ..AppSettings::default()
-        };
-        let error = settings
-            .validate_nemotron_profile_language()
+        settings.stt_model = "unknown".to_owned();
+        assert!(settings
+            .validate()
             .unwrap_err()
-            .to_string();
-        assert!(error.contains("requires a Riva gRPC endpoint"));
+            .to_string()
+            .contains("stt_model"));
+        settings.stt_provider = "custom".to_owned();
+        assert!(settings
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("lang"));
+        settings.stt_backend = "whisper".to_owned();
+        assert!(settings
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("lang"));
+        settings.lang.clear();
+        settings.validate().unwrap();
     }
 
     #[test]

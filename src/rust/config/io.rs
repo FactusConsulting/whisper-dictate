@@ -71,27 +71,24 @@ pub fn load_raw_config() -> Result<Value> {
     load_raw_config_from_path(&config_path())
 }
 
-/// Return the cloud STT provider only when `config.json` explicitly owns it.
-///
-/// [`AppSettings::from_value`] fills missing fields with schema defaults so
-/// the UI always has a usable typed value.  That default is not the same as a
-/// user selection, however: a headless caller may intentionally provide only
-/// `VOICEPI_STT_MODEL`/`VOICEPI_STT_BASE_URL` for a Nemotron endpoint.  Keeping
-/// the raw-presence check here lets those callers retain the constructor's
-/// model-based Nemotron inference instead of turning the missing provider into
-/// an authoritative `openai` selection.
-pub(crate) fn explicit_stt_provider_from_raw(raw: &Value) -> Option<String> {
-    raw.as_object()
-        .and_then(|object| object.get("stt_provider"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|provider| !provider.is_empty())
-        .map(str::to_owned)
+/// Never turn an unsupported provider into an implicit OpenAI selection.
+pub(crate) fn checked_stt_provider(raw: &Value) -> Result<Option<&str>> {
+    let Some(value) = raw.get("stt_provider") else {
+        return Ok(None);
+    };
+    let provider = value
+        .as_str()
+        .ok_or_else(|| anyhow!("stt_provider must be a string"))?
+        .trim();
+    if provider.is_empty() {
+        return Ok(None);
+    }
+    super::validate::validate_stt_provider(provider)?;
+    Ok(Some(provider))
 }
 
-/// Load the explicitly persisted cloud STT provider, if any.
 pub(crate) fn load_explicit_stt_provider() -> Result<Option<String>> {
-    Ok(explicit_stt_provider_from_raw(&load_raw_config()?))
+    Ok(checked_stt_provider(&load_raw_config()?)?.map(str::to_owned))
 }
 
 /// Read the raw config JSON at an explicit path, treating a missing file as
@@ -351,14 +348,14 @@ mod tests {
 
     #[test]
     fn explicit_stt_provider_distinguishes_missing_and_blank_from_saved_value() {
-        assert_eq!(explicit_stt_provider_from_raw(&serde_json::json!({})), None);
+        assert_eq!(checked_stt_provider(&serde_json::json!({})).unwrap(), None);
         assert_eq!(
-            explicit_stt_provider_from_raw(&serde_json::json!({"stt_provider": "  "})),
+            checked_stt_provider(&serde_json::json!({"stt_provider": "  "})).unwrap(),
             None
         );
         assert_eq!(
-            explicit_stt_provider_from_raw(&serde_json::json!({"stt_provider": " nemotron "})),
-            Some("nemotron".to_owned())
+            checked_stt_provider(&serde_json::json!({"stt_provider": " groq "})).unwrap(),
+            Some("groq")
         );
     }
 

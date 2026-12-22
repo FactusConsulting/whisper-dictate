@@ -48,12 +48,6 @@ whisper-rs-local = ["dep:whisper-rs"]
 # feature and a usable Vulkan GPU. CPU-only builds retain the model-load
 # diagnostic but use hosted engines for transcription.
 whisper-rs-vulkan = ["whisper-rs-local", "whisper-rs/vulkan", "dep:ash"]
-# In-process Nemotron 3.5 ASR through NVIDIA's stable NeMo-Speech.cpp C ABI.
-# The library is loaded at runtime, so this feature does not introduce a
-# CMake/CUDA build requirement.  The normal shipping profile includes the
-# adapter; selecting Nemotron in the UI opts into `inproc://nemotron` and
-# bootstraps the verified upstream runtime/model automatically.
-nemotron-local = ["dep:libloading", "dep:ash"]
 # VAD-free capture building block: cpal microphone capture + rubato resample,
 # emitting raw 16 kHz frames. This is the push-to-talk capture path: the key
 # press/release supplies recording boundaries. Device enumeration (`devices`)
@@ -61,7 +55,7 @@ nemotron-local = ["dep:libloading", "dep:ash"]
 # feature used by shipping builds.
 # `dep:windows` is a cfg(windows)-only optional dep (DirectSound capture
 # enumeration in devices.rs); on non-Windows targets enabling it is a no-op.
-audio-capture = ["dep:cpal", "dep:rubato", "dep:crossbeam-channel", "dep:windows"]
+audio-capture = ["dep:cpal", "dep:rubato", "dep:crossbeam-channel", "dep:windows", "dep:zbus", "dep:async-io", "dep:futures-lite"]
 # Rust-side PTT hotkey coordinator (issue #318). Owns the global
 # key-event loop in Rust via `rdev` and serialises lifecycle events through a
 # stage state machine so press/release races become unrepresentable.
@@ -73,7 +67,7 @@ audio-capture = ["dep:cpal", "dep:rubato", "dep:crossbeam-channel", "dep:windows
 # does not exist, so the feature activation is a no-op there — Windows / macOS
 # builds with `--features rust-hotkeys` still get `rdev` only, and the
 # evdev_driver module is `#[cfg(target_os = "linux")]` in `manager/mod.rs`.
-rust-hotkeys = ["dep:rdev", "dep:evdev"]
+rust-hotkeys = ["dep:rdev", "dep:evdev", "dep:x11rb"]
 # Phase 2.1 Rust-side keyboard injection (issue #348 sub-task 2.1). Pulls in
 # `enigo` as a cross-platform direct-injection baseline (SendInput on Windows,
 # CGEventTap on macOS, xdotest on Linux/X11). Linux Wayland still uses the
@@ -90,7 +84,6 @@ shipping = [
   "rust-hotkeys",
   "audio-capture",
   "whisper-rs-local",
-  "nemotron-local",
 ]
 # Windows release artifacts normally add whisper.cpp's Vulkan backend. This
 # named profile is also the single compile/link contract used by the installer
@@ -99,19 +92,9 @@ shipping-vulkan = ["shipping", "whisper-rs-vulkan"]
 
 [dependencies]
 anyhow = "1.0"
-# Minimal gRPC client used by Nemotron API checks and Riva transcription. These
-# crates are only needed when the user points the Nemotron provider at a
-# Riva/NVCF endpoint; OpenAI-compatible providers stay on the HTTP path.
 http = "1.3"
-prost = "0.14"
-tokio = { version = "1", features = ["net", "rt", "time"] }
-tokio-stream = "0.1"
-tonic = { version = "0.14", default-features = false, features = [
-  "channel",
-  "tls-native-roots",
-  "tls-ring",
-] }
-tonic-prost = "0.14"
+base64 = "0.22"
+tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 # Unicode default case-folding (full C+F mappings — `ß → ss`, `İ → i\u{307}`,
 # ligatures, etc.). Used by `benchmark::scoring` to keep WER/CER/term-match
 # behaviour bit-identical to `str.casefold()` semantics.
@@ -164,7 +147,6 @@ ureq = { version = "3.3", features = ["json", "platform-verifier"] }
 # hound: pure-Rust WAV reader/writer, used by `whisper::wav` for 16 kHz mono
 # decoding. Unconditional so the WAV helpers are always available and covered.
 hound = "3.5"
-libloading = { version = "0.9", optional = true }
 # Probe Vulkan device type and memory budget without opening a logical device.
 ash = { version = "0.38", default-features = false, features = ["loaded"], optional = true }
 # Optional deps for the `whisper-rs-local` feature. `dep:` syntax in
@@ -211,6 +193,11 @@ enigo = { version = "0.6", optional = true }
 arboard = { version = "3.6", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Global shortcuts and the focused selection via AT-SPI.
+x11rb = { version = "0.13", optional = true }
+zbus = { version = "5.19", optional = true }
+async-io = { version = "2", optional = true }
+futures-lite = { version = "2", optional = true }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
 # Linux tray icon: a StatusNotifierItem over zbus (`ui::tray_linux`). async-io
 # matches the zbus executor already in the lock; blocking runs it on its own thread.
@@ -263,16 +250,13 @@ windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging", "
 # features. OPTIONAL + pulled in by `audio-capture` (the only feature that
 # compiles devices.rs) so a stock build without audio does not activate these
 # features — same feature-boundary discipline as the other optional audio deps.
-windows = { version = "0.62", features = ["Win32_Media_Audio_DirectSound", "Win32_Media_Audio", "Win32_Foundation", "Win32_System_Com"], optional = true }
+windows = { version = "0.62", features = ["Win32_Media_Audio_DirectSound", "Win32_Media_Audio", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility"], optional = true }
 
 [build-dependencies]
 winresource = "0.1"
 
 [dev-dependencies]
 tempfile = "3.14"
-# Loopback Riva fixtures exercise the production client, without hosted keys.
-tonic = { version = "0.14", default-features = false, features = ["server", "router", "codegen"] }
-tokio-stream = { version = "0.1", features = ["net"] }
 # The Windows hidden-viewport smoke opts winit's test-process event loop into
 # running on the Rust test thread. eframe already ships this exact dependency;
 # declaring it here only exposes the platform extension trait to the test.

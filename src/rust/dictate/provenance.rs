@@ -36,7 +36,7 @@ pub const ENGINE_RUST_IN_PROCESS: &str = "rust-in-process";
 /// running in-process in the Rust session.
 pub const STT_IMPL_WHISPER_CPP: &str = "whisper.cpp";
 
-/// `stt_impl` value for an OpenAI `/audio/transcriptions` endpoint.
+/// `stt_impl` value for OpenAI file and live transcription.
 pub const STT_IMPL_CLOUD_OPENAI: &str = "cloud-openai";
 
 /// `stt_impl` value for Groq's OpenAI-compatible endpoint. Split from
@@ -44,13 +44,6 @@ pub const STT_IMPL_CLOUD_OPENAI: &str = "cloud-openai";
 /// different models and failure modes, and the `stt_backend` setting
 /// spells both `openai`.
 pub const STT_IMPL_CLOUD_GROQ: &str = "cloud-groq";
-
-/// `stt_impl` value for NVIDIA Nemotron ASR served by an NIM endpoint.
-pub const STT_IMPL_CLOUD_NEMOTRON: &str = "cloud-nemotron";
-
-/// `stt_impl` value for NVIDIA Nemotron 3.5 decoded in-process through the
-/// official NeMo-Speech.cpp C ABI.
-pub const STT_IMPL_NEMOTRON_LOCAL: &str = "nemotron.cpp";
 
 /// `stt_impl` value for the verified loopback CUDA Hviske service.
 pub const STT_IMPL_HVISKE_LOCAL: &str = "local-hviske";
@@ -92,7 +85,7 @@ const OPENAI_DOMAIN: &str = "openai.com";
 /// `custom.example` while containing `api.groq.com`.
 pub fn cloud_stt_impl_for_base_url(base_url: &str) -> &'static str {
     if base_url.trim().is_empty() {
-        // Unset means `DEFAULT_STT_BASE_URL`, which is OpenAI.
+        // The default cloud base URL is OpenAI.
         return STT_IMPL_CLOUD_OPENAI;
     }
     let Some(host) = crate::cloud_api::provider_host_public(base_url) else {

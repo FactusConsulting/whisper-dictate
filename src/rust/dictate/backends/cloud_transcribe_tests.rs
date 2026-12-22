@@ -31,8 +31,27 @@ fn gate_passing_pcm() -> Vec<f32> {
     pcm
 }
 
-// The trim + gate + boost pre-model pipeline (`prepare_for_transcription`) is
-// now shared with the local backend and unit-tested in `audio_dsp::gate_tests`.
+#[test]
+fn cloud_wav_applies_the_same_gain_and_tail_trim_as_local_decoding() {
+    use crate::audio_dsp::{
+        gate_and_trim, prepare_for_transcription, PreparedAudio, StatusThresholds,
+    };
+    let mut pcm = gate_passing_pcm();
+    pcm.iter_mut().for_each(|sample| *sample *= 0.05);
+    pcm.extend(std::iter::repeat_n(0.0, 16_000));
+    let thresholds = StatusThresholds::default();
+    let gated = gate_and_trim(&pcm, &thresholds);
+    assert!(gated.metrics.gain > 1.0);
+    assert!(gated.trimmed.len() < pcm.len());
+    let PreparedAudio::Decode { audio, .. } = prepare_for_transcription(&pcm, 16_000, &thresholds)
+    else {
+        panic!("expected speech");
+    };
+    assert_eq!(
+        encode_wav_with_gain(gated.trimmed, 16_000, gated.metrics.gain as f32).unwrap(),
+        encode_wav_mono_16bit(&audio, 16_000).unwrap()
+    );
+}
 
 #[test]
 fn encode_wav_produces_readable_mono_16bit() {
@@ -63,7 +82,7 @@ fn config_from_env_uses_defaults_when_unset() {
     let cfg = CloudTranscribeConfig::from_env_with(lookup_from(&[]));
     assert_eq!(cfg.base_url, "https://api.openai.com/v1");
     assert_eq!(cfg.timeout_ms, 30_000);
-    assert!(cfg.model.is_empty());
+    assert_eq!(cfg.model, OPENAI_MODEL);
     assert!(cfg.api_key.is_empty());
     assert_eq!(cfg.language, None);
     assert_eq!(cfg.prompt, None);
@@ -115,110 +134,46 @@ fn local_hviske_rejects_a_hosted_provider_at_startup_and_transcription() {
 }
 
 #[test]
-fn nemotron_auto_language_stays_provider_neutral_until_grpc_adapter() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: String::new(),
-        model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        timeout_ms: 30_000,
-        language: None,
-        prompt: None,
-    });
-    assert_eq!(backend.request_language(), None);
-
-    let mut config = backend.config().clone();
-    config.language = Some("Auto".to_owned());
-    let backend = CloudTranscribeBackend::new_nemotron(config);
-    assert_eq!(
-        backend.request_language(),
-        None,
-        "the persisted auto sentinel must stay automatic for Nemotron"
-    );
-
-    let mut config = backend.config().clone();
-    config.language = Some(" Multi ".to_owned());
-    let backend = CloudTranscribeBackend::new_nemotron(config);
-    assert_eq!(
-        backend.request_language(),
-        None,
-        "the legacy multilingual deployment selector must not be sent as a request language"
-    );
-}
-
-#[test]
-fn nemotron_explicit_language_wins_over_auto_mode() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: String::new(),
-        model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        timeout_ms: 30_000,
-        language: Some("en-US".to_owned()),
-        prompt: None,
-    });
-    assert_eq!(backend.request_language().as_deref(), Some("en-US"));
-}
-
-#[test]
-fn nemotron_multilingual_language_guard_accepts_supported_compact_and_regional_values() {
-    for language in [
-        "", "auto", "multi", "da", "da-DK", "en", "en-GB", "fr-CA", "nn",
+fn live_requires_official_provider_and_endpoint_even_on_loopback() {
+    for (provider, url) in [
+        ("custom", DEFAULT_OPENAI_BASE_URL),
+        ("", DEFAULT_OPENAI_BASE_URL),
+        ("openai", "http://127.0.0.1:8080/v1"),
+        ("openai", "http://api.openai.com/v1"),
+        ("openai", "https://api.openai.com@proxy.invalid/v1"),
+        ("openai", "https://api.openai.com/v1/proxy"),
     ] {
-        assert!(
-            is_nemotron_supported_language_hint(language),
-            "supported Nemotron language should be accepted: {language:?}"
-        );
-    }
-    for language in ["en-AU", "xx", "english", "da-US"] {
-        assert!(
-            !is_nemotron_supported_language_hint(language),
-            "unsupported Nemotron language should be rejected: {language:?}"
-        );
+        let config = CloudTranscribeConfig {
+            model: OPENAI_LIVE_MODEL.to_owned(),
+            api_key: String::new(),
+            ..cloud_config(url)
+        };
+        let result =
+            cloud_backend_local_only_checked_with_provider(false, config.clone(), provider);
+        assert!(matches!(result, Err(error) if error.contains("requires the OpenAI provider")));
+        let backend = CloudTranscribeBackend::new_with_provider(config, provider);
+        let error = backend.start_live(Arc::new(|_| {})).unwrap_err();
+        assert!(error.to_string().contains("requires the OpenAI provider"));
     }
 }
 
 #[test]
-fn english_nemotron_profile_is_recognized_as_nemotron() {
-    let backend = CloudTranscribeBackend::new(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: "test-key".to_owned(),
-        model: NEMOTRON_ENGLISH_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: Some("en".to_owned()),
-        prompt: None,
-    });
+fn live_without_a_recording_gates_silence_and_never_uploads_a_file() {
+    let backend = CloudTranscribeBackend::new_with_provider(
+        CloudTranscribeConfig {
+            model: OPENAI_LIVE_MODEL.to_owned(),
+            api_key: String::new(),
+            ..cloud_config(DEFAULT_OPENAI_BASE_URL)
+        },
+        "openai",
+    )
+    .with_transcription_guards(TranscriptionGuards::from_lookup(|_| None));
 
-    assert!(is_nemotron_config(backend.config()));
-    assert_eq!(backend.stt_impl(), "cloud-nemotron");
-}
-
-#[test]
-fn english_nemotron_profile_uses_english_when_legacy_auto_is_saved() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: "test-key".to_owned(),
-        model: NEMOTRON_ENGLISH_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: Some("Auto".to_owned()),
-        prompt: None,
-    });
-
-    assert_eq!(backend.request_language().as_deref(), Some("en"));
-}
-
-#[test]
-fn english_nemotron_language_guard_accepts_codes_not_prefixes() {
-    for language in ["en", "en-US", "en_US", "EN-gb", "en-Latn-US"] {
-        assert!(
-            !nemotron_english_profile_requires_language(NEMOTRON_ENGLISH_MODEL, language),
-            "valid English locale should be accepted: {language}"
-        );
-    }
-    for language in ["", "auto", "da", "english", "enochian", "en-"] {
-        assert!(
-            nemotron_english_profile_requires_language(NEMOTRON_ENGLISH_MODEL, language),
-            "invalid or non-English hint should be rejected: {language:?}"
-        );
-    }
+    let silence = backend.transcribe(&[0.0; 480 * 6], 16_000).unwrap();
+    assert!(silence.gate.is_some());
+    let error = backend.transcribe(&gate_passing_pcm(), 16_000).unwrap_err();
+    assert!(error.to_string().contains("requires an active recording"));
+    assert!(error.cause_and_audio().1.is_some());
 }
 
 #[test]
@@ -239,125 +194,6 @@ fn profile_explicit_empty_language_resets_configured_hint_to_auto() {
     // A profile without a language key falls back to the startup hint.
     backend.apply_profile_overrides(&std::collections::BTreeMap::new());
     assert_eq!(backend.request_language().as_deref(), Some("da"));
-}
-
-#[test]
-fn english_nemotron_profile_normalizes_non_english_profile_override() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: "test-key".to_owned(),
-        model: NEMOTRON_ENGLISH_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: Some("en".to_owned()),
-        prompt: None,
-    });
-    backend.apply_profile_overrides(&std::collections::BTreeMap::from([(
-        "lang".to_owned(),
-        "da".to_owned(),
-    )]));
-
-    assert_eq!(backend.request_language().as_deref(), Some("en"));
-}
-
-#[test]
-fn english_nemotron_profile_normalizes_invalid_english_prefix() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: "test-key".to_owned(),
-        model: NEMOTRON_ENGLISH_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: Some("enochian".to_owned()),
-        prompt: None,
-    });
-
-    assert_eq!(backend.request_language().as_deref(), Some("en"));
-}
-
-#[test]
-fn nemotron_startup_provenance_matches_utterance_provenance() {
-    let backend = CloudTranscribeBackend::new_nemotron(CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: String::new(),
-        model: NEMOTRON_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: None,
-        prompt: None,
-    });
-    assert_eq!(backend.stt_impl(), "cloud-nemotron");
-}
-
-#[test]
-fn localhost_custom_model_is_not_misclassified_as_nemotron() {
-    let backend = cloud_backend_local_only_checked(
-        false,
-        CloudTranscribeConfig {
-            base_url: "grpc://localhost:50051".to_owned(),
-            api_key: String::new(),
-            model: "custom-model".to_owned(),
-            timeout_ms: 30_000,
-            language: None,
-            prompt: None,
-        },
-    )
-    .expect("loopback custom endpoint should be accepted");
-    assert_eq!(backend.stt_impl(), "cloud-custom");
-}
-
-#[test]
-fn explicit_english_gguf_path_keeps_the_english_model_profile() {
-    let model = r"C:\models\nemotron-speech-streaming-en-0.6b.q8_0.gguf";
-
-    assert!(is_nemotron_model_alias(model));
-    assert!(is_nemotron_english_model(model));
-    assert!(!is_nemotron_multilingual_model(model));
-}
-
-#[test]
-fn mixed_case_english_gguf_path_keeps_the_english_model_profile() {
-    let model = r"C:\models\NEMOTRON-SPEECH-STREAMING-EN-0.6B.Q8_0.GGUF";
-
-    assert!(is_nemotron_model_alias(model));
-    assert!(is_nemotron_english_model(model));
-    assert!(!is_nemotron_multilingual_model(model));
-}
-
-#[test]
-fn selected_provider_overrides_model_alias_for_protocol_routing() {
-    let config = CloudTranscribeConfig {
-        base_url: "http://127.0.0.1:50051".to_owned(),
-        api_key: "test-key".to_owned(),
-        model: NEMOTRON_MODEL.to_owned(),
-        timeout_ms: 30_000,
-        language: None,
-        prompt: None,
-    };
-    let custom = cloud_backend_local_only_checked_with_provider(false, config.clone(), "custom")
-        .expect("custom provider should be accepted");
-    assert!(!custom.nemotron_mode);
-    assert_eq!(custom.provider, "custom");
-
-    let nemotron = cloud_backend_local_only_checked_with_provider(false, config, "nemotron")
-        .expect("Nemotron provider should be accepted");
-    assert!(nemotron.nemotron_mode);
-    assert_eq!(nemotron.provider, "nemotron");
-}
-
-#[test]
-fn human_readable_nemotron_provider_keeps_riva_mode() {
-    let backend = cloud_backend_local_only_checked_with_provider(
-        false,
-        CloudTranscribeConfig {
-            base_url: "grpc.nvcf.nvidia.com:443".to_owned(),
-            api_key: "test-key".to_owned(),
-            model: NEMOTRON_MODEL.to_owned(),
-            timeout_ms: 30_000,
-            language: None,
-            prompt: None,
-        },
-        "Nemotron 3.5 ASR (NVIDIA NIM)",
-    )
-    .expect("human-readable provider labels must remain accepted");
-    assert!(backend.nemotron_mode);
 }
 
 #[test]
@@ -432,22 +268,6 @@ fn runtime_config_explicit_key_owns_custom_endpoint_resolution() {
 }
 
 #[test]
-fn runtime_nemotron_never_uses_openai_or_groq_generic_keys() {
-    for (provider, model) in [("nemotron", "custom-model"), ("", NEMOTRON_MULTI_MODEL)] {
-        let config = CloudTranscribeConfig::from_env_with_provider(
-            lookup_from(&[
-                (STT_BASE_URL_ENV, "https://api.openai.com/v1"),
-                (STT_MODEL_ENV, model),
-                ("OPENAI_API_KEY", "openai-key"),
-                ("GROQ_API_KEY", "groq-key"),
-            ]),
-            provider,
-        );
-        assert!(config.api_key.is_empty());
-    }
-}
-
-#[test]
 fn config_timeout_clamps_and_parses() {
     let below = CloudTranscribeConfig::from_env_with(lookup_from(&[(STT_TIMEOUT_MS_ENV, "50")]));
     assert_eq!(below.timeout_ms, 100, "below-min clamps to 100");
@@ -473,7 +293,7 @@ fn transcribe_empty_api_key_errors_before_network() {
     let backend = CloudTranscribeBackend::new(CloudTranscribeConfig {
         base_url: "https://api.openai.com/v1".to_owned(),
         api_key: String::new(),
-        model: "whisper-1".to_owned(),
+        model: OPENAI_MODEL.to_owned(),
         timeout_ms: 100,
         language: None,
         prompt: None,
@@ -534,14 +354,12 @@ impl Drop for DictEnvGuard {
     }
 }
 
-/// A cloud backend whose BASE STT prompt is `"base"` and whose effective
-/// prompt live-reloads the env dictionary terms (`EnvFirst`) -- the shared
-/// subject of the prompt-reload tests.
+/// A context prompt plus a reloadable dictionary for the official endpoint.
 fn reloading_prompt_backend() -> CloudTranscribeBackend {
     CloudTranscribeBackend::new(CloudTranscribeConfig {
         base_url: "https://api.openai.com/v1".to_owned(),
         api_key: "k".to_owned(),
-        model: "whisper-1".to_owned(),
+        model: OPENAI_MODEL.to_owned(),
         timeout_ms: 100,
         language: None,
         prompt: Some("base".to_owned()),
@@ -550,10 +368,7 @@ fn reloading_prompt_backend() -> CloudTranscribeBackend {
 }
 
 #[test]
-fn effective_prompt_refolds_reloaded_dictionary_terms() {
-    // The reloading prompt keeps `config.prompt` as the BASE and re-folds the
-    // live dictionary terms into it on each call, reloading on a term edit --
-    // the backend glue for the per-utterance prompt biasing.
+fn reloading_keywords_never_duplicates_terms_in_the_context_prompt() {
     let dir = tempfile::tempdir().unwrap();
     let dict = dir.path().join("dict.json");
     std::fs::write(&dict, r#"{"terms":["Codex"]}"#).unwrap();
@@ -564,19 +379,19 @@ fn effective_prompt_refolds_reloaded_dictionary_terms() {
     std::fs::write(&dict, r#"{"terms":["Codex","Slack"]}"#).unwrap();
     let second = backend.effective_prompt();
 
-    assert_eq!(first.0.as_deref(), Some("base\nVocabulary: Codex"));
+    assert_eq!(first.0.as_deref(), Some("base"));
     assert_eq!(first.1, ["Codex"]);
-    assert_eq!(
-        second.0.as_deref(),
-        Some("base\nVocabulary: Codex, Slack"),
-        "editing the dictionary terms must re-fold the STT prompt"
-    );
+    assert_eq!(second.0.as_deref(), Some("base"));
     assert_eq!(second.1, ["Codex", "Slack"]);
 }
 
 #[test]
 fn profile_prompt_omits_dictionary_terms() {
-    let backend = reloading_prompt_backend();
+    let backend = CloudTranscribeBackend::new(CloudTranscribeConfig {
+        model: OPENAI_MODEL.to_owned(),
+        ..cloud_config(DEFAULT_OPENAI_BASE_URL)
+    })
+    .with_static_prompt_terms(vec!["Codex".to_owned()]);
     let profile = std::collections::BTreeMap::from([(
         "initial_prompt".to_owned(),
         "profile vocabulary".to_owned(),
@@ -617,15 +432,87 @@ fn prompt_and_replacements_reload_from_the_same_dictionary() {
         .apply_replacements("open cloud code")
         .unwrap();
 
+    assert_eq!(prompt.0.as_deref(), Some("base"));
+    assert_eq!(prompt.1, ["Codex"]);
+    let disabled = reloading_prompt_backend().with_keywords(false);
     assert_eq!(
-        prompt.0.as_deref(),
-        Some("base\nVocabulary: Codex"),
-        "the term biases the STT prompt"
+        disabled.effective_prompt(),
+        (Some("base".to_owned()), vec![])
     );
     assert_eq!(
         rewritten, "open Claude Code",
         "the replacement rewrites the transcript from the same dictionary"
     );
+}
+
+#[test]
+fn official_keywords_obey_both_dictionary_budgets_and_can_be_disabled() {
+    use crate::dictionary::{DictionaryProvider, ReloadingDictionary, RuntimeDictionarySettings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dictionary.json");
+    std::fs::write(
+        &path,
+        r#"{"terms":["Fyn","Køge","Odense"],"replacements":{"cloud code":"Claude Code"}}"#,
+    )
+    .unwrap();
+    for model in [OPENAI_MODEL, OPENAI_LIVE_MODEL] {
+        for (limit, chars, expected) in [(1, 1200, vec!["Fyn"]), (80, 9, vec!["Fyn", "Køge"])] {
+            let settings = RuntimeDictionarySettings::new(true, vec![path.clone()], limit, chars);
+            let backend = CloudTranscribeBackend::new_with_provider(
+                CloudTranscribeConfig {
+                    model: model.to_owned(),
+                    prompt: Some("Context".to_owned()),
+                    ..cloud_config(DEFAULT_OPENAI_BASE_URL)
+                },
+                "openai",
+            )
+            .with_reloading_prompt_settings(settings.clone());
+            let (prompt, keywords) = backend.effective_prompt();
+            assert_eq!(prompt.as_deref(), Some("Context"));
+            assert_eq!(keywords, expected);
+            let disabled = backend.with_keywords(false);
+            assert_eq!(disabled.effective_prompt(), (prompt, vec![]));
+            let (text, _) = ReloadingDictionary::from_settings(settings)
+                .current()
+                .apply_replacements("open cloud code")
+                .unwrap();
+            assert_eq!(text, "open Claude Code");
+        }
+    }
+}
+
+#[test]
+fn static_terms_are_structured_only_for_official_models() {
+    for (provider, endpoint, expected) in [
+        ("openai", DEFAULT_OPENAI_BASE_URL, "context"),
+        (
+            "custom",
+            "https://proxy.invalid/v1",
+            "context\nVocabulary: Codex",
+        ),
+        (
+            "groq",
+            "https://api.groq.com/openai/v1",
+            "context\nVocabulary: Codex",
+        ),
+    ] {
+        let backend = CloudTranscribeBackend::new_with_provider(
+            CloudTranscribeConfig {
+                model: OPENAI_MODEL.to_owned(),
+                prompt: Some("context".to_owned()),
+                ..cloud_config(endpoint)
+            },
+            provider,
+        )
+        .with_static_prompt_terms(vec!["Codex".to_owned()]);
+        let (prompt, terms) = backend.effective_prompt();
+        assert_eq!(prompt.as_deref(), Some(expected));
+        assert_eq!(terms, ["Codex"]);
+        let (prompt, terms) = backend.with_keywords(false).effective_prompt();
+        assert_eq!(prompt.as_deref(), Some(expected));
+        assert_eq!(terms.is_empty(), provider == "openai");
+    }
 }
 
 // ── local-only privacy gate ──────────────────────────────────
@@ -677,6 +564,24 @@ fn cloud_checked_allows_loopback_under_local_only() {
 
 // ── map_cloud_result — response mapping + hallucination gate ──
 
+fn map_cloud_result(
+    result: CloudTranscriptionResult,
+    latency_ms: u64,
+    pcm_len: usize,
+    sample_rate: u32,
+    stt_impl: &str,
+    requested_language: Option<&str>,
+) -> TranscribeResult {
+    map_cloud_result_with_max_cps(
+        result,
+        latency_ms,
+        pcm_len as f64 / f64::from(sample_rate),
+        (stt_impl, crate::whisper::Accel::Unknown.as_str()),
+        requested_language,
+        super::super::hallucination::DEFAULT_MAX_CHARS_PER_SECOND,
+    )
+}
+
 fn cloud_response(text: &str, language: Option<&str>) -> CloudTranscriptionResult {
     CloudTranscriptionResult {
         text: text.to_owned(),
@@ -721,6 +626,7 @@ fn map_cloud_result_trims_before_the_blacklist_check() {
         result.is_hallucination,
         "surrounding whitespace must be trimmed before the check"
     );
+    assert_eq!(result.text, "tak");
 }
 
 #[test]
@@ -999,7 +905,7 @@ fn cloud_prompt_terms_switch_to_the_stop_boundary_dictionary() {
     let backend =
         CloudTranscribeBackend::new(CloudTranscribeConfig {
             prompt: Some("Base".to_owned()),
-            ..cloud_config("https://api.openai.com/v1")
+            ..cloud_config("https://api.groq.com/openai/v1")
         })
         .with_reloading_prompt_settings(
             crate::dictionary::RuntimeDictionarySettings::new(true, vec![first], 10, 1_200),

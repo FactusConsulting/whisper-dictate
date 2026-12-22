@@ -57,6 +57,27 @@
       "category": "core"
     },
     {
+      "env": "VOICEPI_READ_SELECTION_HOTKEY",
+      "key": "read_selection_hotkey",
+      "default": "",
+      "live": false,
+      "description": "Optional Windows or Linux desktop shortcut. Press to send selected text to OpenAI for speech synthesis. Press again to stop playback. Leave blank to disable. Requires an OpenAI API key and is unavailable in local-only mode.",
+      "advanced": true,
+      "ui_simple": true,
+      "category": "core"
+    },
+    {
+      "env": "VOICEPI_TTS_VOICE",
+      "key": "tts_voice",
+      "default": "marin",
+      "live": false,
+      "choices": ["marin", "cedar", "coral", "alloy"],
+      "description": "OpenAI voice for reading selected text aloud.",
+      "advanced": true,
+      "ui_simple": true,
+      "category": "core"
+    },
+    {
       "env": "VOICEPI_MODEL",
       "key": "model",
       "default": "large-v3-turbo",
@@ -73,7 +94,7 @@
       "default": "whisper",
       "live": false,
       "choices": ["whisper", "openai"],
-      "description": "Speech-to-text engine: whisper (native whisper.cpp) or openai (an API provider, in-process Nemotron, or the local Hviske CUDA service).",
+      "description": "Speech-to-text engine: whisper (native whisper.cpp) or openai (an API provider or the local Hviske CUDA service).",
       "advanced": false,
       "ui_simple": true,
       "category": "core"
@@ -84,7 +105,7 @@
       "default": null,
       "live": false,
       "nullable": true,
-      "description": "Transcription model used when stt_backend=openai. Cloud providers use a model id (for example gpt-4o-mini-transcribe). In-process Nemotron accepts the verified official model id or an existing local .gguf path. For the local Hviske CUDA service with stt_provider=custom, select local:syvai/hviske-v5.3 or local:syvai/hviske-v6.",
+      "description": "Transcription model when stt_backend=openai. OpenAI uses gpt-transcribe by default. Choose gpt-live-transcribe to stream audio during dictation. For Groq and custom servers, use the provider's model ID. For the local Hviske CUDA service with stt_provider=custom, select local:syvai/hviske-v5.3 or local:syvai/hviske-v6.",
       "advanced": true,
       "ui_simple": true,
       "category": "stt-cloud"
@@ -94,8 +115,18 @@
       "key": "stt_base_url",
       "default": "https://api.openai.com/v1",
       "live": false,
-      "description": "Transcription endpoint used when stt_backend=openai. Local Hviske ignores this setting and uses the on-device CUDA service. OpenAI-compatible providers use an https URL; Nemotron uses Riva gRPC (grpc://localhost:50051 or https://grpc.nvcf.nvidia.com:443). With a suitable GPU, Nemotron can use inproc://nemotron and download the verified runtime and model. For hosted multilingual Nemotron, append ?function-id=YOUR_FUNCTION_ID.",
+      "description": "Transcription endpoint when stt_backend=openai. Use https://api.openai.com/v1 for OpenAI, or the base URL of your OpenAI-compatible provider. Local Hviske ignores this setting and uses the on-device CUDA service.",
       "advanced": true,
+      "category": "stt-cloud"
+    },
+    {
+      "env": "VOICEPI_STT_KEYWORDS",
+      "key": "stt_keywords",
+      "default": "1",
+      "live": false,
+      "description": "Send vocabulary hints to OpenAI with gpt-transcribe or gpt-live-transcribe. Disable to omit keywords without turning off local dictionary replacements.",
+      "advanced": true,
+      "ui_simple": true,
       "category": "stt-cloud"
     },
     {
@@ -115,8 +146,8 @@
       "key": "device",
       "default": "auto",
       "live": false,
-      "choices": ["auto", "vulkan", "cuda", "cpu"],
-      "description": "Compute device for native local STT: auto selects a supported GPU backend; vulkan requests Vulkan; cuda selects the in-process Nemotron CUDA runtime where a pinned asset is available. Local transcription requires a supported GPU with enough memory and never falls back to CPU. The legacy cpu value is still recognized but is rejected for local transcription.",
+      "choices": ["auto", "vulkan", "cpu"],
+      "description": "Compute device for local Whisper: auto selects a supported GPU backend; vulkan requests Vulkan. Local transcription requires a supported GPU with enough memory and never falls back to CPU. The legacy cpu value is still recognized but is rejected for local transcription.",
       "advanced": false,
       "category": "core"
     },
@@ -137,7 +168,7 @@
       "default": null,
       "live": true,
       "nullable": true,
-      "description": "Spoken-language hint as an ISO 639-1 code (da, en, de, ...). Empty = auto-detect. Strongly recommended for Whisper.",
+      "description": "Spoken-language hint as an ISO 639-1 code (da, en, de, ...). Leave blank for automatic detection. For mixed Danish and English, use da,en with OpenAI gpt-transcribe or gpt-live-transcribe.",
       "advanced": false,
       "ui_simple": true,
       "category": "core"
@@ -227,7 +258,7 @@
       "min": 0,
       "max": 30,
       "step": 1,
-      "description": "Local Whisper only: re-transcribe the buffer this often (seconds; 0 disables) so the live Runtime card shows the sentence growing. Display-only.",
+      "description": "Local Whisper preview interval in seconds. Zero hides both local and OpenAI Live previews. Hiding previews does not stop Live audio streaming.",
       "advanced": true,
       "category": "stt-local"
     },

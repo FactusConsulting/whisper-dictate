@@ -5,467 +5,172 @@
 
 use super::super::worker_command::default_worker_command;
 use super::{
-    cloud_api_key_env_additions, collect_voicepi_env, effective_endpoint,
-    post_credential_and_endpoint_with, post_credential_for, post_credential_with,
-    resolved_stt_provider, stamp_post_api_key_endpoint_marker,
-    stamp_post_api_key_endpoint_marker_with, stt_credential_for, stt_provider_for_key,
-    PostKeyProvenance,
+    attach_cloud_api_keys_with, post_credential_and_endpoint_with, post_credential_with,
+    stamp_post_api_key_endpoint_marker, stamp_post_api_key_endpoint_marker_with, PostKeyProvenance,
+    RuntimeSettingsSnapshot, POST_API_KEY_ENDPOINT_ENV, POST_API_KEY_ENV, STT_API_KEY_ENV,
 };
 
-fn none(_: &str) -> Option<String> {
-    None
-}
+const OPENAI: &str = "https://api.openai.com/v1";
+const GROQ: &str = "https://api.groq.com/openai/v1";
 
-fn names(v: &[(String, String)]) -> Vec<&str> {
-    v.iter().map(|(k, _)| k.as_str()).collect()
-}
-
-#[test]
-fn store_keys_are_added_when_nothing_is_set() {
-    // The actual bug: key saved in the UI, no env exported, worker
-    // started without it and died at startup.
-    let got = cloud_api_key_env_additions(
-        &[],
-        none,
-        Some("stt-from-store".to_owned()),
-        Some("post-from-store".to_owned()),
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert_eq!(
-        names(&got),
-        vec![
-            "VOICEPI_STT_API_KEY",
-            "VOICEPI_POST_API_KEY",
-            "VOICEPI_POST_API_KEY_ENDPOINT",
-        ]
-    );
-    assert_eq!(got[0].1, "stt-from-store");
-    // The marker records the endpoint the post credential was resolved for,
-    // so the worker can refuse to send that key to a different provider
-    // after a live `post_processor` / `post_base_url` change.
-    assert_eq!(got[2].1, "https://api.groq.com/openai/v1");
-}
-
-#[test]
-fn ambient_environment_wins_over_the_store() {
-    let got = cloud_api_key_env_additions(
-        &[],
-        |name| (name == "VOICEPI_STT_API_KEY").then(|| "from-env".to_owned()),
-        Some("from-store".to_owned()),
-        None,
-        None,
-    );
-    assert!(
-        got.is_empty(),
-        "an exported key must not be overridden by the store: {got:?}"
-    );
-}
-
-#[test]
-fn blank_ambient_value_does_not_block_the_store() {
-    // `export VOICEPI_STT_API_KEY=` is a leftover, not a choice.
-    let got = cloud_api_key_env_additions(
-        &[],
-        |name| (name == "VOICEPI_STT_API_KEY").then(|| "   ".to_owned()),
-        Some("from-store".to_owned()),
-        None,
-        None,
-    );
-    assert_eq!(names(&got), vec!["VOICEPI_STT_API_KEY"]);
-}
-
-#[test]
-fn blank_existing_key_and_marker_do_not_block_store_resolution() {
-    let existing = env(&[
-        ("VOICEPI_STT_API_KEY", "   "),
-        ("VOICEPI_POST_API_KEY_ENDPOINT", ""),
-    ]);
-    let got = cloud_api_key_env_additions(
-        &existing,
-        none,
-        Some("from-store".to_owned()),
-        None,
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert_eq!(
-        names(&got),
-        vec!["VOICEPI_STT_API_KEY", "VOICEPI_POST_API_KEY_ENDPOINT"]
-    );
-}
-
-#[test]
-fn voicepi_env_collection_omits_blank_values() {
-    let got = collect_voicepi_env([
-        ("VOICEPI_STT_API_KEY".into(), "   ".into()),
-        ("VOICEPI_DEVICE".into(), "cpu".into()),
-    ]);
-    assert_eq!(got, vec![("VOICEPI_DEVICE".to_owned(), "cpu".to_owned())]);
-}
-
-#[cfg(unix)]
-#[test]
-fn unrelated_non_unicode_environment_value_is_ignored() {
-    use std::os::unix::ffi::OsStringExt;
-
-    let got = collect_voicepi_env([
-        (
-            std::ffi::OsString::from("UNRELATED"),
-            std::ffi::OsString::from_vec(vec![0xff]),
-        ),
-        (
-            std::ffi::OsString::from("VOICEPI_DEVICE"),
-            std::ffi::OsString::from("cpu"),
-        ),
-    ]);
-    assert_eq!(got, vec![("VOICEPI_DEVICE".to_owned(), "cpu".to_owned())]);
-}
-#[test]
-fn a_key_already_on_the_command_is_left_alone() {
-    let existing = vec![("VOICEPI_STT_API_KEY".to_owned(), "caller".to_owned())];
-    let got =
-        cloud_api_key_env_additions(&existing, none, Some("from-store".to_owned()), None, None);
-    assert!(
-        got.is_empty(),
-        "must not duplicate an existing entry: {got:?}"
-    );
-}
-
-#[test]
-fn unresolvable_keys_add_nothing() {
-    // A local-Whisper user has no cloud key at all; the worker must not
-    // be handed an empty variable that looks configured.
-    assert!(cloud_api_key_env_additions(&[], none, None, None, None).is_empty());
-}
-
-#[test]
-fn the_two_keys_are_decided_independently() {
-    // STT exported, post only in the store: exactly one addition.
-    let got = cloud_api_key_env_additions(
-        &[],
-        |name| (name == "VOICEPI_STT_API_KEY").then(|| "from-env".to_owned()),
-        Some("stt-store".to_owned()),
-        Some("post-store".to_owned()),
-        Some("https://api.openai.com/v1".to_owned()),
-    );
-    assert_eq!(
-        names(&got),
-        vec!["VOICEPI_POST_API_KEY", "VOICEPI_POST_API_KEY_ENDPOINT"]
-    );
-    // The marker travels with the injected post key -- STT injection is
-    // decided independently and never emits it.
-    assert_eq!(got[1].1, "https://api.openai.com/v1");
-}
-
-fn env(entries: &[(&str, &str)]) -> Vec<(String, String)> {
-    entries
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-        .collect()
-}
-
-#[test]
-fn effective_endpoint_prefers_the_command_env_over_the_config() {
-    // `VOICEPI_STT_BASE_URL` into `command.env` (env > config > default),
-    // and the credential lookup must honour that -- otherwise a runtime
-    // env override sends the worker to one provider while we hand it
-    // another provider's saved key.
-    let e = env(&[("VOICEPI_STT_BASE_URL", "https://api.openai.com/v1")]);
-    let got = effective_endpoint(&e, "VOICEPI_STT_BASE_URL", "https://api.groq.com/openai/v1");
-    assert_eq!(got, "https://api.openai.com/v1");
-}
-
-#[test]
-fn effective_endpoint_falls_back_to_the_config_when_env_missing_or_blank() {
-    // Nothing in command.env -> settings value wins.
-    let got = effective_endpoint(
-        &env(&[]),
-        "VOICEPI_STT_BASE_URL",
-        "https://api.groq.com/openai/v1",
-    );
-    assert_eq!(got, "https://api.groq.com/openai/v1");
-    // Whitespace-only env value is a leftover, not an override.
-    let got = effective_endpoint(
-        &env(&[("VOICEPI_STT_BASE_URL", "   ")]),
-        "VOICEPI_STT_BASE_URL",
-        "https://api.groq.com/openai/v1",
-    );
-    assert_eq!(got, "https://api.groq.com/openai/v1");
-}
-
-#[test]
-fn env_override_of_endpoint_reclassifies_the_provider() {
-    // The endpoint classifier
-    // must be applied AFTER `effective_endpoint`, so the credential is
-    // looked up against the endpoint the worker will actually reach.
-    // Two config-vs-env combinations map to two different stored
-    // accounts; the assertion is on the classification, which is what
-    // decides which account is read.
-    use crate::credentials::Provider;
-    let e = env(&[("VOICEPI_STT_BASE_URL", "https://api.openai.com/v1")]);
-    let endpoint = effective_endpoint(&e, "VOICEPI_STT_BASE_URL", "https://api.groq.com/openai/v1");
-    assert_eq!(Provider::from_base_url(&endpoint), Provider::OpenAi);
-    // And without the env override, we would have gone to Groq -- proving
-    // the two branches actually diverge.
-    let cfg_only = effective_endpoint(
-        &env(&[]),
-        "VOICEPI_STT_BASE_URL",
-        "https://api.groq.com/openai/v1",
-    );
-    assert_eq!(Provider::from_base_url(&cfg_only), Provider::Groq);
-}
-
-#[test]
-fn stt_credential_skipped_for_local_whisper_backend() {
-    // Local Whisper has no cloud key. Even if the store WOULD return
-    // something, `stt_credential_for` must not consult it -- the wiring
-    // stays out of the credential store entirely.
-    assert!(stt_credential_for("whisper", "https://api.groq.com/openai/v1", "groq").is_none());
-    // Sanity: an unknown backend also skips (fail-closed).
-    assert!(stt_credential_for("mystery", "https://api.groq.com/openai/v1", "groq").is_none());
-    assert!(stt_credential_for("openai", "inproc://nemotron", "nemotron").is_none());
-}
-
-#[test]
-fn post_credential_skipped_for_local_post_processors() {
-    // `none` and `ollama` are both local -- no cloud endpoint, no key.
-    assert!(post_credential_for("none", "https://api.openai.com/v1").is_none());
-    assert!(post_credential_for("ollama", "http://localhost:11434").is_none());
-}
-
-#[test]
-fn effective_setting_prefers_the_command_env_over_the_config() {
-    // Saved-credential resolution must derive the effective stt_backend
-    // post_processor from the supplied environment (the schema has
-    // already applied env > config > default), not the raw saved
-    // settings -- otherwise the credential-lookup gates in
-    // `stt_credential_for` / `post_credential_for` short-circuit against
-    // the config's `whisper` / `none` defaults and never touch the store.
-    let e = env(&[("VOICEPI_STT_BACKEND", "openai")]);
-    assert_eq!(
-        super::effective_setting(&e, "VOICEPI_STT_BACKEND", "whisper"),
-        "openai",
-        "env override must win"
-    );
-    let e = env(&[("VOICEPI_POST_PROCESSOR", "groq")]);
-    assert_eq!(
-        super::effective_setting(&e, "VOICEPI_POST_PROCESSOR", "none"),
-        "groq"
-    );
-    // No env override -> fall back to the raw settings value.
-    assert_eq!(
-        super::effective_setting(&env(&[]), "VOICEPI_STT_BACKEND", "openai"),
-        "openai"
-    );
-    // Whitespace-only env value is a leftover; the config wins.
-    let e = env(&[("VOICEPI_STT_BACKEND", "   ")]);
-    assert_eq!(
-        super::effective_setting(&e, "VOICEPI_STT_BACKEND", "whisper"),
-        "whisper"
-    );
-}
-
-#[test]
-fn environment_only_nemotron_provider_is_resolved_before_saved_key_lookup() {
-    let settings = crate::config::AppSettings::default();
-    let existing = env(&[
-        ("VOICEPI_STT_BACKEND", "openai"),
-        (
-            "VOICEPI_STT_MODEL",
-            " nvidia/nemotron-3.5-asr-streaming-0.6b ",
-        ),
-        ("VOICEPI_STT_BASE_URL", "grpc.nvcf.nvidia.com:443"),
-    ]);
-
-    let inferred = resolved_stt_provider(&existing, &settings, None);
-    assert_eq!(
-        inferred.provider, "nemotron",
-        "credential resolution must not use AppSettings' openai display default"
-    );
-    assert!(inferred.inferred);
-
-    let explicit = resolved_stt_provider(&existing, &settings, Some("custom"));
-    assert_eq!(
-        explicit.provider, "custom",
-        "an explicitly persisted provider remains authoritative"
-    );
-    assert!(!explicit.inferred);
-}
-
-#[test]
-fn environment_only_english_nemotron_model_is_resolved_before_saved_key_lookup() {
-    let settings = crate::config::AppSettings {
-        stt_backend: "openai".to_owned(),
-        stt_model: crate::dictate::backends::cloud_transcribe::NEMOTRON_ENGLISH_MODEL.to_owned(),
-        ..crate::config::AppSettings::default()
-    };
-    let existing = vec![(
-        "VOICEPI_STT_MODEL".to_owned(),
-        crate::dictate::backends::cloud_transcribe::NEMOTRON_ENGLISH_MODEL.to_owned(),
-    )];
-
-    let resolved = resolved_stt_provider(&existing, &settings, None);
-
-    assert_eq!(resolved.provider, "nemotron");
-    assert!(resolved.inferred);
-}
-
-#[test]
-fn in_process_marker_infers_keyless_nemotron_provider() {
-    let settings = crate::config::AppSettings::from_value(serde_json::json!({
-        "stt_backend": "openai",
-        "stt_base_url": "inproc://nemotron",
-        "stt_model": "C:/models/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf"
-    }))
-    .unwrap();
-    let resolution = resolved_stt_provider(&[], &settings, None);
-    assert_eq!(resolution.provider, "nemotron");
-    assert!(resolution.inferred);
-}
-
-#[test]
-fn inferred_nemotron_provider_survives_an_endpoint_override() {
-    let settings = crate::config::AppSettings::default();
-    let nvcf = env(&[("VOICEPI_STT_BASE_URL", "grpc.nvcf.nvidia.com:443")]);
-
-    assert_eq!(
-        stt_provider_for_key(
-            &nvcf,
-            "grpc.nvcf.nvidia.com:443",
-            &settings.stt_base_url,
-            "nemotron",
-            true,
-        ),
-        Some("nemotron"),
-        "an inferred NVCF provider must retain the Nemotron key account"
-    );
-    assert_eq!(
-        stt_provider_for_key(
-            &nvcf,
-            "grpc.nvcf.nvidia.com:443",
-            &settings.stt_base_url,
-            "nemotron",
-            false,
-        ),
-        None,
-        "an explicitly selected Nemotron provider must not cross an overridden endpoint"
-    );
-
-    let loopback = env(&[("VOICEPI_STT_BASE_URL", "http://localhost:9000/v1")]);
-    assert_eq!(
-        stt_provider_for_key(
-            &loopback,
-            "http://localhost:9000/v1",
-            &settings.stt_base_url,
-            "nemotron",
-            true,
-        ),
-        Some("nemotron")
-    );
-
-    let arbitrary = env(&[("VOICEPI_STT_BASE_URL", "https://attacker.example/v1")]);
-    assert_eq!(
-        stt_provider_for_key(
-            &arbitrary,
-            "https://attacker.example/v1",
-            &settings.stt_base_url,
-            "nemotron",
-            true,
-        ),
-        None,
-        "an inferred provider must not send a saved NVIDIA key to an arbitrary host"
-    );
-}
-
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-#[test]
-fn runtime_snapshot_preserves_config_endpoint_for_credential_provenance() {
-    let mut runtime = crate::runtime::settings_snapshot::RuntimeSettingsSnapshot::from_pairs([
-        (
-            "VOICEPI_STT_BASE_URL".to_owned(),
-            "https://api.openai.com/v1".to_owned(),
-        ),
-        (
-            "VOICEPI_STT_MODEL".to_owned(),
-            "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        ),
+fn cloud_snapshot() -> RuntimeSettingsSnapshot {
+    RuntimeSettingsSnapshot::from_pairs([
+        ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
+        ("VOICEPI_POST_PROCESSOR".to_owned(), "groq".to_owned()),
     ])
+    .unwrap()
+}
+
+#[test]
+fn attaches_both_scoped_keys_and_binds_the_post_key_to_its_normalized_url() {
+    let mut runtime = cloud_snapshot();
+    attach_cloud_api_keys_with(
+        &mut runtime,
+        None,
+        |url, provider| {
+            assert_eq!((url, provider), (OPENAI, "openai"));
+            Some("stored-stt".to_owned())
+        },
+        |url| {
+            assert_eq!(url, GROQ);
+            Some("stored-post".to_owned())
+        },
+    )
     .unwrap();
-    let configured = runtime.initial_stt_base_url().to_owned();
+    assert_eq!(runtime.value(STT_API_KEY_ENV), Some("stored-stt"));
+    assert_eq!(runtime.value(POST_API_KEY_ENV), Some("stored-post"));
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), Some(GROQ));
+}
+
+#[test]
+fn ambient_and_explicit_keys_win_independently_and_keep_their_marker() {
+    let mut runtime = RuntimeSettingsSnapshot::from_pairs_with_ambient(
+        [
+            ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
+            ("VOICEPI_POST_PROCESSOR".to_owned(), "groq".to_owned()),
+            (POST_API_KEY_ENV.to_owned(), "caller".to_owned()),
+        ],
+        |name| (name == STT_API_KEY_ENV).then(|| "ambient".to_owned()),
+    )
+    .unwrap();
+    attach_cloud_api_keys_with(
+        &mut runtime,
+        None,
+        |_, _| panic!("ambient STT key already present"),
+        |_| panic!("explicit post key already present"),
+    )
+    .unwrap();
+    assert_eq!(runtime.value(STT_API_KEY_ENV), Some("ambient"));
+    assert_eq!(runtime.value(POST_API_KEY_ENV), Some("caller"));
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), None);
+
+    runtime.set(POST_API_KEY_ENV, "  ").unwrap();
+    runtime.set(POST_API_KEY_ENDPOINT_ENV, OPENAI).unwrap();
+    attach_cloud_api_keys_with(
+        &mut runtime,
+        None,
+        |_, _| panic!("ambient STT key already present"),
+        |_| Some("stored-post".to_owned()),
+    )
+    .unwrap();
+    assert_eq!(runtime.value(POST_API_KEY_ENV), Some("stored-post"));
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), Some(OPENAI));
+}
+
+#[test]
+fn stt_only_fallback_marker_tracks_the_effective_endpoint() {
+    let mut runtime = cloud_snapshot();
     runtime
-        .set(
-            "VOICEPI_STT_BASE_URL",
-            "https://attacker.example/v1".to_owned(),
+        .set("VOICEPI_STT_BASE_URL", format!("{GROQ}/"))
+        .unwrap();
+    runtime
+        .set("VOICEPI_STT_MODEL", "whisper-large-v3-turbo")
+        .unwrap();
+    runtime.set("VOICEPI_POST_PROCESSOR", "none").unwrap();
+    runtime.set(STT_API_KEY_ENV, " ").unwrap();
+    runtime.set(POST_API_KEY_ENDPOINT_ENV, "").unwrap();
+    attach_cloud_api_keys_with(
+        &mut runtime,
+        Some(OPENAI),
+        |url, provider| {
+            assert_eq!((url, provider), (GROQ, "groq"));
+            Some("stored-stt".to_owned())
+        },
+        |_| panic!("local post-processor"),
+    )
+    .unwrap();
+    assert_eq!(runtime.value(STT_API_KEY_ENV), Some("stored-stt"));
+    assert_eq!(runtime.value(POST_API_KEY_ENV), None);
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), Some(GROQ));
+}
+
+#[test]
+fn local_transcription_and_untrusted_custom_overrides_never_query_the_store() {
+    let mut runtime = RuntimeSettingsSnapshot::default();
+    let no_key = |runtime: &mut RuntimeSettingsSnapshot| {
+        attach_cloud_api_keys_with(
+            runtime,
+            Some("https://custom.example/v1"),
+            |_, _| panic!("STT store must not be queried"),
+            |_| panic!("post store must not be queried"),
         )
         .unwrap();
-    let resolution = super::resolve_runtime_stt_provider(&mut runtime);
-    let existing = runtime.pairs_owned();
-
-    assert_eq!(configured, "https://api.openai.com/v1");
-    assert_eq!(runtime.initial_stt_base_url(), configured);
-    assert_eq!(resolution.provider, "nemotron");
-    assert_eq!(
-        stt_provider_for_key(
-            &existing,
-            runtime.settings().stt_base_url.as_str(),
-            &configured,
-            &resolution.provider,
-            resolution.inferred,
-        ),
-        None,
-        "an inferred provider must not inherit a saved key after a snapshot endpoint override"
-    );
+        assert_eq!(runtime.value(STT_API_KEY_ENV), None);
+        assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), None);
+    };
+    no_key(&mut runtime);
+    runtime.set_stt_provider("custom");
+    runtime.set("VOICEPI_STT_BACKEND", "openai").unwrap();
+    runtime
+        .set("VOICEPI_STT_BASE_URL", "https://custom.example/v1")
+        .unwrap();
+    runtime
+        .set("VOICEPI_STT_MODEL", "local:syvai/hviske-v6")
+        .unwrap();
+    no_key(&mut runtime);
+    runtime.set("VOICEPI_STT_MODEL", "my-model").unwrap();
+    runtime
+        .set("VOICEPI_STT_BASE_URL", "https://other.example/v1")
+        .unwrap();
+    no_key(&mut runtime);
 }
 
 #[test]
-fn provider_inference_matches_backend_model_criterion_not_grpc_shape() {
-    let settings = crate::config::AppSettings::default();
-    let existing = env(&[
-        ("VOICEPI_STT_MODEL", "my-custom-model"),
-        ("VOICEPI_STT_BASE_URL", "https://internal.example:50051"),
-    ]);
+fn only_a_resolved_key_for_the_saved_custom_url_gets_an_endpoint_marker() {
+    let mut runtime = cloud_snapshot();
+    let endpoint = "https://speech.example/v1";
+    runtime.set("VOICEPI_STT_BASE_URL", endpoint).unwrap();
+    runtime.set("VOICEPI_STT_MODEL", "custom-model").unwrap();
+    attach_cloud_api_keys_with(&mut runtime, Some(endpoint), |_, _| None, |_| None).unwrap();
+    assert_eq!(runtime.value(STT_API_KEY_ENV), None);
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), None);
 
-    let resolution = resolved_stt_provider(&existing, &settings, None);
-    assert_eq!(resolution.provider, "openai");
-    assert!(!resolution.inferred);
-}
-
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-#[test]
-fn runtime_snapshot_carries_inferred_provider_before_key_attachment() {
-    let mut runtime = crate::runtime::settings_snapshot::RuntimeSettingsSnapshot::from_pairs([
-        ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
-        (
-            "VOICEPI_STT_MODEL".to_owned(),
-            "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        ),
-        (
-            "VOICEPI_STT_BASE_URL".to_owned(),
-            "grpc.nvcf.nvidia.com:443".to_owned(),
-        ),
-    ])
+    attach_cloud_api_keys_with(
+        &mut runtime,
+        Some(endpoint),
+        |url, provider| {
+            assert_eq!((url, provider), (endpoint, "custom"));
+            Some("saved-custom".to_owned())
+        },
+        |_| None,
+    )
     .unwrap();
-
-    let resolution = super::resolve_runtime_stt_provider(&mut runtime);
-    assert_eq!(resolution.provider, "nemotron");
-    assert!(resolution.inferred);
-    assert_eq!(runtime.stt_provider(), "nemotron");
-    assert!(runtime.has_explicit_stt_provider());
+    assert_eq!(runtime.value(STT_API_KEY_ENV), Some("saved-custom"));
+    assert_eq!(runtime.value(POST_API_KEY_ENDPOINT_ENV), Some(endpoint));
 }
 
 #[test]
-fn env_override_of_backend_activates_the_credential_gate() {
-    // The config still says
-    // `stt_backend=whisper`, but the launcher sees
-    // `VOICEPI_STT_BACKEND=openai` in the effective command env. The
-    // effective backend must be `openai` so `stt_credential_for` opens
-    // the store; using the raw settings value would keep it closed and
-    // start the worker without the saved key.
-    let e = env(&[("VOICEPI_STT_BACKEND", "openai")]);
-    let effective = super::effective_setting(&e, "VOICEPI_STT_BACKEND", "whisper");
-    assert_eq!(effective, "openai");
-    // The gate itself is exercised in
-    // `stt_credential_skipped_for_local_whisper_backend`; here we assert
-    // the input plumbing that decides which branch that gate takes.
+fn invalid_provider_fails_before_either_store_is_opened() {
+    let mut runtime = cloud_snapshot();
+    runtime.set_stt_provider("unknown");
+    let err = attach_cloud_api_keys_with(
+        &mut runtime,
+        None,
+        |_, _| panic!("invalid route"),
+        |_| panic!("invalid route"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("stt_provider"));
 }
 
 #[test]
@@ -561,49 +266,6 @@ fn post_credential_reports_no_endpoint_for_local_processors() {
 }
 
 #[test]
-fn endpoint_marker_is_only_emitted_when_the_launcher_injects_the_post_key() {
-    // Sanity: the marker is skipped when the caller/env already has
-    // VOICEPI_POST_API_KEY set -- that user owns the resolution and no
-    // launcher-side marker applies to their key.
-    let existing = vec![("VOICEPI_POST_API_KEY".to_owned(), "user-set".to_owned())];
-    let got = cloud_api_key_env_additions(
-        &existing,
-        none,
-        None,
-        Some("from-store".to_owned()),
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert!(
-        got.is_empty(),
-        "user-set post key must NOT get a launcher marker: {got:?}"
-    );
-}
-
-#[test]
-fn existing_endpoint_marker_on_the_command_wins() {
-    // If the caller has already stamped VOICEPI_POST_API_KEY_ENDPOINT (e.g. a
-    // nested spawn / test harness), the launcher must not clobber it. The
-    // key is still injected -- but its ownership marker stays with whoever
-    // placed it there first.
-    let existing = vec![(
-        "VOICEPI_POST_API_KEY_ENDPOINT".to_owned(),
-        "https://custom.example/v1".to_owned(),
-    )];
-    let got = cloud_api_key_env_additions(
-        &existing,
-        none,
-        None,
-        Some("from-store".to_owned()),
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert_eq!(
-        names(&got),
-        vec!["VOICEPI_POST_API_KEY"],
-        "endpoint marker on the caller command wins: {got:?}"
-    );
-}
-
-#[test]
 fn stamp_marker_shim_covers_ui_worker_command_post_processor_cloud() {
     // The UI Start button
     // builds the worker command directly and used to push the post key
@@ -692,40 +354,6 @@ fn stamp_marker_shim_leaves_existing_marker_alone() {
         Some("https://custom.example/v1"),
         "caller-owned marker must not be duplicated / overwritten"
     );
-}
-
-#[test]
-fn stt_only_injection_still_stamps_the_endpoint_marker() {
-    // When only the STT key is injected (post_processor=`none`/`ollama` at
-    // spawn), both settings
-    // loaders accept `VOICEPI_STT_API_KEY` as a post-key fallback. After a
-    // live change to a cloud post-processor, that STT key becomes the
-    // post bearer -- with no marker under the previous logic the check
-    // was skipped and the leak stood. The marker must therefore also be
-    // emitted for the STT injection so the fallback is guarded.
-    let got = cloud_api_key_env_additions(
-        &[],
-        none,
-        Some("stt-from-store".to_owned()),
-        None, // no post key
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert_eq!(
-        names(&got),
-        vec!["VOICEPI_STT_API_KEY", "VOICEPI_POST_API_KEY_ENDPOINT"],
-        "STT-only injection must still stamp the marker so the STT-as-post \
-         fallback is guarded after a live change: {got:?}"
-    );
-    assert_eq!(got[1].1, "https://api.groq.com/openai/v1");
-}
-
-#[test]
-fn stt_only_injection_omits_marker_when_no_endpoint_supplied() {
-    // Symmetry with the post-key case: no endpoint => no marker => backward
-    // compatible. A local-Whisper spawn injects nothing and there is
-    // nothing to guard.
-    let got = cloud_api_key_env_additions(&[], none, Some("stt-from-store".to_owned()), None, None);
-    assert_eq!(names(&got), vec!["VOICEPI_STT_API_KEY"]);
 }
 
 #[test]
@@ -889,22 +517,4 @@ fn stamp_marker_shim_strips_trailing_slash_from_stt_endpoint() {
     );
     let marker = command.runtime_value("VOICEPI_POST_API_KEY_ENDPOINT");
     assert_eq!(marker, Some("https://api.groq.com/openai/v1"));
-}
-
-#[test]
-fn ambient_endpoint_marker_is_left_alone() {
-    // Same for a marker exported into the ambient environment -- treat it as
-    // authoritative and do not overwrite it with the launcher's own
-    // resolution endpoint.
-    let got = cloud_api_key_env_additions(
-        &[],
-        |name| {
-            (name == "VOICEPI_POST_API_KEY_ENDPOINT")
-                .then(|| "https://ambient.example/v1".to_owned())
-        },
-        None,
-        Some("from-store".to_owned()),
-        Some("https://api.groq.com/openai/v1".to_owned()),
-    );
-    assert_eq!(names(&got), vec!["VOICEPI_POST_API_KEY"]);
 }

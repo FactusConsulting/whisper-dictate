@@ -4,8 +4,9 @@
 //! and stamps the endpoint marker that lets the postprocess pipeline refuse
 //! cross-provider sends.
 
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-use super::settings_snapshot::RuntimeSettingsSnapshot;
+use super::settings_snapshot::{
+    RuntimeSettingsSnapshot, POST_API_KEY_ENDPOINT_ENV, POST_API_KEY_ENV, STT_API_KEY_ENV,
+};
 use super::worker_command::WorkerCommand;
 
 /// Which key the caller has pushed as `VOICEPI_POST_API_KEY`.
@@ -173,343 +174,70 @@ pub(crate) fn stamp_post_api_key_endpoint_marker_with(
     }
 }
 
-/// Resolve saved cloud credentials into the current Rust process without
-/// constructing a subprocess [`WorkerCommand`]. Called by the native terminal
-/// runtime after config and per-run CLI overrides have been materialised.
-pub(crate) fn attach_cloud_api_keys_to_current_process() {
-    let existing = collect_voicepi_env(std::env::vars_os());
-    let Ok(settings) = crate::config::load_settings() else {
-        return;
-    };
-    let explicit_provider = crate::config::load_explicit_stt_provider().ok().flatten();
-    let resolution = resolved_stt_provider(&existing, &settings, explicit_provider.as_deref());
-    for (name, value) in resolved_cloud_api_key_env_additions(
-        &existing,
-        &settings,
-        &resolution.provider,
-        resolution.inferred,
-        |name| std::env::var(name).ok(),
-    ) {
-        std::env::set_var(name, value);
-    }
-}
-
-/// Resolve saved credentials into one session snapshot. No secret is installed
-/// in the process environment, so helpers spawned by the UI cannot inherit it.
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-pub(crate) fn attach_cloud_api_keys(runtime: &mut RuntimeSettingsSnapshot) -> anyhow::Result<()> {
-    let resolution = resolve_runtime_stt_provider(runtime);
-    let existing = runtime.pairs_owned();
-    let provider = runtime.stt_provider().to_owned();
-    let additions = resolved_cloud_api_key_env_additions_with_config_endpoint(
-        &existing,
-        runtime.settings(),
-        &provider,
-        resolution.inferred,
-        runtime.initial_stt_base_url(),
-        |name| runtime.value(name).map(str::to_owned),
-    );
-    for (name, value) in additions {
-        runtime.set(name, value)?;
-    }
-    Ok(())
-}
-
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-fn resolve_runtime_stt_provider(runtime: &mut RuntimeSettingsSnapshot) -> ResolvedSttProvider {
-    let existing = runtime.pairs_owned();
-    let explicit_provider = runtime
-        .has_explicit_stt_provider()
-        .then_some(runtime.stt_provider());
-    let resolution = resolved_stt_provider(&existing, runtime.settings(), explicit_provider);
-    if resolution.inferred && !runtime.has_explicit_stt_provider() {
-        // Carry the same inferred provider into the backend snapshot. This
-        // keeps credential selection and transport selection on one decision
-        // even when the provider was supplied only by environment values.
-        runtime.set_stt_provider(resolution.provider.clone());
-    }
-    resolution
-}
-
-fn collect_voicepi_env<I>(entries: I) -> Vec<(String, String)>
-where
-    I: IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
-{
-    entries
-        .into_iter()
-        .filter_map(|(name, value)| {
-            let name = name.into_string().ok()?;
-            if !name.starts_with("VOICEPI_") {
-                return None;
-            }
-            let value = value.into_string().ok()?;
-            (!value.trim().is_empty()).then_some((name, value))
-        })
-        .collect()
-}
-
-fn resolved_cloud_api_key_env_additions(
-    existing: &[(String, String)],
-    settings: &crate::config::AppSettings,
-    stt_provider: &str,
-    stt_provider_inferred: bool,
-    env_lookup: impl Fn(&str) -> Option<String>,
-) -> Vec<(String, String)> {
-    resolved_cloud_api_key_env_additions_with_config_endpoint(
-        existing,
-        settings,
-        stt_provider,
-        stt_provider_inferred,
-        &settings.stt_base_url,
-        env_lookup,
-    )
-}
-
-/// Variant of [`resolved_cloud_api_key_env_additions`] for an in-process
-/// snapshot. `settings.stt_base_url` may already contain a CLI/live override;
-/// the immutable baseline is required to keep endpoint provenance checks from
-/// comparing an override with itself and accidentally approving a saved key.
-fn resolved_cloud_api_key_env_additions_with_config_endpoint(
-    existing: &[(String, String)],
-    settings: &crate::config::AppSettings,
-    stt_provider: &str,
-    stt_provider_inferred: bool,
-    configured_stt_base_url: &str,
-    env_lookup: impl Fn(&str) -> Option<String>,
-) -> Vec<(String, String)> {
-    // Classify the credential against the endpoint AND the effective mode the
-    // WORKER will actually run in, not the raw config values.
-    // `worker_env_overrides()` has already baked env-var overrides into
-    // `command.env` (env > config > default), so resolving against
-    // `command.env` is what keeps the credential lookup aligned with the
-    // transcribe layer. Ignoring the endpoint override leads to
-    // `VOICEPI_STT_BASE_URL=https://api.openai.com/v1 wd run`
-    // reaching for the Groq key saved for the config value; ignoring the
-    // BACKEND override (`VOICEPI_STT_BACKEND=openai`
-    // `VOICEPI_POST_PROCESSOR=groq` set only in the shell) makes the gates in
-    // `stt_credential_for` / `post_credential_for` short-circuit against the
-    // saved `whisper` / `none` defaults and never read the store at all --
-    // the worker then starts without the key that was saved through Settings.
-    let stt_endpoint = effective_endpoint(existing, "VOICEPI_STT_BASE_URL", &settings.stt_base_url);
-    let post_endpoint =
-        effective_endpoint(existing, "VOICEPI_POST_BASE_URL", &settings.post_base_url);
-    let stt_backend = effective_setting(
-        existing,
-        crate::dictate::backends::cloud_transcribe::STT_BACKEND_ENV,
-        &settings.stt_backend,
-    );
-    let stt_model = effective_setting(
-        existing,
-        crate::dictate::backends::cloud_transcribe::STT_MODEL_ENV,
-        &settings.stt_model,
-    );
-    let local_hviske = crate::cloud_api::hviske_local::LocalModel::from_alias(&stt_model).is_some();
-    let post_processor = effective_setting(
-        existing,
-        crate::postprocess::POST_PROCESSOR_ENV,
-        &settings.post_processor,
-    );
-
-    // Resolve the post key AND capture the endpoint it was resolved against,
-    // so the worker can later refuse to send it to a different endpoint --
-    // the leak fixed by this module's marker . The credential
-    // is fetched against the NORMALISED endpoint (same helper the store lookup
-    // uses), so `POST_API_KEY_ENDPOINT` records the exact URL the resolver saw.
-    let (post_key, post_key_endpoint) =
-        post_credential_and_endpoint(&post_processor, &post_endpoint);
-    let stt_key = if local_hviske {
-        None
-    } else {
-        // `None` is a hard stop for an inferred Nemotron provider on an untrusted
-        // endpoint. Do not pass an empty provider through to the generic resolver:
-        // that would classify the endpoint as Custom and load its saved key.
-        stt_provider_for_key(
-            existing,
-            &stt_endpoint,
-            configured_stt_base_url,
-            stt_provider,
-            stt_provider_inferred,
-        )
-        .and_then(|provider| stt_credential_for(&stt_backend, &stt_endpoint, provider))
-    };
-    // STT-as-post-fallback marker:
-    // both settings loaders accept `VOICEPI_STT_API_KEY` as a post-key
-    // fallback (see `postprocess/settings.rs`). An STT-only injection
-    // (spawn-time `post_processor` = `none`/`ollama`) therefore leaves the
-    // STT credential AVAILABLE for post-processing after a live change.
-    // Without a marker, that fallback would send the STT key to whatever
-    // endpoint the worker later resolves. If we have no post-specific
-    // marker AND we're injecting an STT credential against a cloud STT
-    // backend, stamp the marker with the STT endpoint so
-    // `require_endpoint_matches_marker` guards the fallback too.
-    let effective_marker = post_key_endpoint.or_else(|| {
-        // STT base URL used as-is; see `stamp_post_api_key_endpoint_marker`
-        // for the reasoning (no post-processor default swap for STT).
-        // Trailing slash stripped so a saved `https://api.groq.com/openai/v1/`
-        // marker matches the worker's post-fallback origin (#8).
-        (stt_backend == "openai" && stt_key.is_some())
-            .then(|| stt_endpoint.trim_end_matches('/').to_owned())
-    });
-    cloud_api_key_env_additions(existing, env_lookup, stt_key, post_key, effective_marker)
-}
-
-fn stt_provider_for_key<'a>(
-    existing: &[(String, String)],
-    stt_endpoint: &str,
-    configured_stt_base_url: &str,
-    stt_provider: &'a str,
-    stt_provider_inferred: bool,
-) -> Option<&'a str> {
-    if stt_provider_inferred
-        && crate::cloud_api::is_nemotron_provider(stt_provider)
-        && !trusted_inferred_nemotron_endpoint(stt_endpoint)
-    {
-        // A model-only inference must not make a saved NVIDIA key follow an
-        // arbitrary endpoint (or the schema's unrelated OpenAI default). Only
-        // the documented hosted NVCF endpoint and loopback self-hosted
-        // services are trusted here; all other endpoints require an explicit
-        // VOICEPI_STT_API_KEY. This check intentionally applies to every
-        // inferred endpoint: an in-process snapshot may already have applied
-        // the override to `settings.stt_base_url`, making a comparison with
-        // that field incapable of observing the original config value.
-        None
-    } else if !stt_provider_inferred
-        && crate::cloud_api::is_nemotron_provider(stt_provider)
-        && existing
-            .iter()
-            .find(|(name, _)| name == "VOICEPI_STT_BASE_URL")
-            .is_some_and(|(_, value)| value.trim() != configured_stt_base_url.trim())
-    {
-        None
-    } else {
-        Some(stt_provider)
-    }
-}
-
-fn trusted_inferred_nemotron_endpoint(endpoint: &str) -> bool {
-    crate::privacy::is_loopback_url(endpoint)
-        || crate::cloud_api::provider_host_public(endpoint)
-            .is_some_and(|host| host == crate::cloud_api::NVCF_HOST)
-}
-
-/// The base URL the runtime will resolve to, given the env pairs the caller
-/// has already assembled and the config's own value. Kept separate so the
-/// precedence is unit-testable without a config file or a credential store.
-fn effective_endpoint(env: &[(String, String)], name: &str, config_value: &str) -> String {
-    effective_setting(env, name, config_value)
-}
-
-/// Generalised env-first setting resolver: prefer a non-blank value already
-/// in the env pairs (the caller has already applied env > config > default
-/// via [`crate::config::schema::worker_env_overrides`]), otherwise fall back
-/// to the raw config value. Kept as a separate helper so the credential
-/// wiring can look up ANY effective mode (backend, processor, base URL) with
-/// the same precedence rule.
-fn effective_setting(env: &[(String, String)], name: &str, config_value: &str) -> String {
-    env.iter()
-        .find(|(k, _)| k == name)
-        .map(|(_, v)| v.as_str())
-        .filter(|v| !v.trim().is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| config_value.to_owned())
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ResolvedSttProvider {
-    provider: String,
-    inferred: bool,
-}
-
-/// Resolve the provider used for saved-key lookup from the same effective
-/// values the worker will consume.
-///
-/// `AppSettings` intentionally supplies `openai` as a display default when a
-/// config omits `stt_provider`. That default must not win over an
-/// environment-only Nemotron model: credentials are attached before the
-/// backend constructor gets a chance to perform its legacy model inference.
-/// An explicitly persisted provider remains authoritative, including for a
-/// custom OpenAI-compatible server using the Nemotron model id.
-fn resolved_stt_provider(
-    existing: &[(String, String)],
-    settings: &crate::config::AppSettings,
-    explicit_provider: Option<&str>,
-) -> ResolvedSttProvider {
-    if let Some(provider) = explicit_provider
-        .map(str::trim)
-        .filter(|provider| !provider.is_empty())
-    {
-        return ResolvedSttProvider {
-            provider: provider.to_owned(),
-            inferred: false,
-        };
-    }
-
-    let model = effective_setting(
-        existing,
-        crate::dictate::backends::cloud_transcribe::STT_MODEL_ENV,
-        &settings.stt_model,
-    );
-    if crate::dictate::backends::cloud_transcribe::is_nemotron_model_alias(&model) {
-        ResolvedSttProvider {
-            provider: "nemotron".to_owned(),
-            inferred: true,
-        }
-    } else if crate::cloud_api::is_nemotron_provider(&settings.stt_provider) {
-        // `AppSettings::from_value` can infer Nemotron from the explicit
-        // `inproc://nemotron` marker even when older config files have no
-        // stt_provider key. Keep credential lookup on that provider too; the
-        // in-process path is keyless and the trust gate below prevents a
-        // saved Nemotron key from being attached to an inferred local marker.
-        ResolvedSttProvider {
-            provider: settings.stt_provider.clone(),
-            inferred: true,
-        }
-    } else {
-        ResolvedSttProvider {
-            provider: settings.stt_provider.clone(),
-            inferred: false,
-        }
-    }
-}
-
-/// Only fetch an STT credential when a cloud backend is actually active. A
-/// local-Whisper user has nothing to look up, and skipping the read avoids
-/// gratuitous keyring prompts on some Windows setups. Kept exactly aligned
-/// with the schema's `stt_backend` values: `whisper` (local) vs. anything
-/// cloud-shaped -- currently only `openai`.
-fn stt_credential_for(stt_backend: &str, endpoint: &str, provider: &str) -> Option<String> {
-    (stt_backend == "openai" && !crate::cloud_api::is_nemotron_in_process_endpoint(endpoint))
-        .then(|| crate::credentials::resolve_stt_api_key_for_provider(endpoint, provider))
-        .flatten()
-}
-
-/// Only fetch a post-processing credential when a cloud post-processor is
-/// active. `none` and `ollama` are both local (no cloud endpoint), so the
-/// credential lookup is skipped. Matches the schema's `post_processor`
-/// values: `none` / `ollama` / `openai` / `groq`.
-///
-/// The endpoint is NORMALISED before classification, through the same
-/// `postprocess::normalized_base_url` the worker itself applies. Without that
-/// step a config with `post_processor=groq` and `post_base_url` left at the
-/// schema's local Ollama default (or empty) classified as a CUSTOM host here
-/// and loaded no credential -- while the worker substituted the provider's
-/// real endpoint and then needed the key. Selecting a cloud post-processor in
-/// Settings without also editing the URL is the normal path, so that gap hit
-/// the default configuration rather than an exotic one.
-#[cfg(test)]
-fn post_credential_for(post_processor: &str, endpoint: &str) -> Option<String> {
-    post_credential_with(
-        post_processor,
-        endpoint,
+/// Resolve credentials only after selecting the final provider and endpoint.
+/// Never put a saved key into the process environment.
+pub(super) fn attach_cloud_api_keys(
+    runtime: &mut RuntimeSettingsSnapshot,
+    configured_endpoint: Option<&str>,
+) -> anyhow::Result<()> {
+    attach_cloud_api_keys_with(
+        runtime,
+        configured_endpoint,
+        crate::credentials::resolve_stt_api_key_for_provider,
         crate::credentials::resolve_post_api_key,
     )
 }
 
-/// Testable core of [`post_credential_for`]: the store lookup is injected so
-/// a test can observe WHICH endpoint the resolver is handed. Asserting on the
-/// normaliser alone would not do -- that helper is already covered by
-/// `postprocess::settings`, so reverting the normalisation here would leave
-/// such a test green while the saved-key failure came straight back.
+fn attach_cloud_api_keys_with(
+    runtime: &mut RuntimeSettingsSnapshot,
+    configured_endpoint: Option<&str>,
+    resolve_stt: impl FnOnce(&str, &str) -> Option<String>,
+    resolve_post: impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<()> {
+    let settings = runtime.settings();
+    settings.validate_stt()?;
+    let endpoint = settings.stt_base_url.trim().trim_end_matches('/');
+    // Custom servers share one credential-store slot. Only the exact saved
+    // endpoint may use it; overrides must supply their own explicit key.
+    let trusted = settings.stt_provider != "custom"
+        || configured_endpoint.is_some_and(|url| url.trim().trim_end_matches('/') == endpoint);
+    let stt_key = if settings.stt_backend == "openai"
+        && trusted
+        && runtime.value(STT_API_KEY_ENV).is_none()
+        && crate::cloud_api::hviske_local::LocalModel::from_alias(&settings.stt_model).is_none()
+    {
+        resolve_stt(endpoint, runtime.stt_provider())
+    } else {
+        None
+    };
+    let owns_post_key = runtime.value(POST_API_KEY_ENV).is_some();
+    let (post_key, post_endpoint) = if owns_post_key {
+        (None, None)
+    } else {
+        post_credential_and_endpoint_with(
+            &settings.post_processor,
+            &settings.post_base_url,
+            resolve_post,
+        )
+    };
+    // Post-processing may use the STT key as a fallback after a live change.
+    // Bind that key to the STT endpoint, not the current post endpoint.
+    if !owns_post_key && runtime.value(POST_API_KEY_ENDPOINT_ENV).is_none() {
+        if let Some(marker) =
+            post_endpoint.or_else(|| stt_key.as_ref().map(|_| endpoint.to_owned()))
+        {
+            runtime.set(POST_API_KEY_ENDPOINT_ENV, marker)?;
+        }
+    }
+    if let Some(key) = stt_key {
+        runtime.set(STT_API_KEY_ENV, key)?;
+    }
+    if let Some(key) = post_key {
+        runtime.set(POST_API_KEY_ENV, key)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 fn post_credential_with<R>(post_processor: &str, endpoint: &str, resolve: R) -> Option<String>
 where
@@ -518,28 +246,8 @@ where
     post_credential_and_endpoint_with(post_processor, endpoint, resolve).0
 }
 
-/// Resolve the post key AND report the NORMALISED endpoint the resolver was
-/// handed. The endpoint travels back to the worker as
-/// `VOICEPI_POST_API_KEY_ENDPOINT` so the postprocess pipeline can refuse to
-/// send the injected key to a different provider after a live
-/// `post_processor` / `post_base_url` change. The endpoint is
-/// `Some(...)` only when a key was actually resolved, so a resolver that
-/// finds no cloud credential does not stamp a misleading marker.
-fn post_credential_and_endpoint(
-    post_processor: &str,
-    endpoint: &str,
-) -> (Option<String>, Option<String>) {
-    post_credential_and_endpoint_with(
-        post_processor,
-        endpoint,
-        crate::credentials::resolve_post_api_key,
-    )
-}
-
-/// Testable core of [`post_credential_and_endpoint`]. Returns
-/// `(key, endpoint)` where `endpoint` is the same value the injected `resolve`
-/// was called with -- so a test can pin BOTH the store lookup and the marker
-/// against the same normalised endpoint.
+/// Return the normalized endpoint alongside the key so the post-processing
+/// guard compares against the same URL used for credential lookup.
 fn post_credential_and_endpoint_with<R>(
     post_processor: &str,
     endpoint: &str,
@@ -572,69 +280,6 @@ where
         // manually after the launcher decided the store was empty.
         None => (None, None),
     }
-}
-
-/// Which key variables to add to the runtime environment, given what is
-/// already there. Kept separate so precedence is unit-testable without a
-/// config file, credential store, or running session.
-///
-/// An existing value always wins, whether it came from the caller-built
-/// command or the ambient environment, so
-/// `VOICEPI_STT_API_KEY=... wd run` still overrides the store.
-fn cloud_api_key_env_additions<E>(
-    existing: &[(String, String)],
-    env_lookup: E,
-    stt: Option<String>,
-    post: Option<String>,
-    post_endpoint: Option<String>,
-) -> Vec<(String, String)>
-where
-    E: Fn(&str) -> Option<String>,
-{
-    let mut out = Vec::new();
-    let mut wrote_post_key = false;
-    let mut wrote_stt_key = false;
-    for (name, resolved) in [("VOICEPI_STT_API_KEY", stt), ("VOICEPI_POST_API_KEY", post)] {
-        let Some(value) = resolved else {
-            continue;
-        };
-        if existing
-            .iter()
-            .any(|(k, v)| k == name && !v.trim().is_empty())
-        {
-            continue;
-        }
-        if env_lookup(name).is_some_and(|v| !v.trim().is_empty()) {
-            continue;
-        }
-        match name {
-            "VOICEPI_POST_API_KEY" => wrote_post_key = true,
-            "VOICEPI_STT_API_KEY" => wrote_stt_key = true,
-            _ => {}
-        }
-        out.push((name.to_owned(), value));
-    }
-    // Stamp the endpoint the injected key was resolved against so the
-    // worker's postprocess pipeline can refuse to send it to a different
-    // provider after a live setting change . Emitted when we
-    // added EITHER the post key OR the STT key ourselves -- the STT key can
-    // serve as a post-key fallback (#2), so it needs the same
-    // endpoint guard. If the caller/env already had `VOICEPI_POST_API_KEY`
-    // set, they own the resolution and no launcher marker applies. The
-    // marker is ADVISORY: a marker already on the caller command / env wins.
-    if wrote_post_key || wrote_stt_key {
-        if let Some(endpoint) = post_endpoint {
-            let marker = "VOICEPI_POST_API_KEY_ENDPOINT";
-            let already_on_command = existing
-                .iter()
-                .any(|(k, v)| k == marker && !v.trim().is_empty());
-            let already_in_env = env_lookup(marker).is_some_and(|v| !v.trim().is_empty());
-            if !already_on_command && !already_in_env {
-                out.push((marker.to_owned(), endpoint));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

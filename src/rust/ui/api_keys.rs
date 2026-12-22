@@ -7,7 +7,6 @@ use keyring_core::{set_default_store, Entry, Error};
 use std::env;
 use std::sync::{Mutex, OnceLock};
 
-use super::platform::SttBackendMode;
 use super::secret_store::*;
 use crate::config::{AppSettings, DEFAULT_GROQ_POST_MODEL};
 
@@ -15,8 +14,9 @@ pub(super) const GROQ_STT_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub(super) const GROQ_STT_MODEL: &str = "whisper-large-v3-turbo";
 pub(super) const GROQ_POST_MODEL: &str = DEFAULT_GROQ_POST_MODEL;
 pub(super) const GROQ_KEYS_URL: &str = "https://console.groq.com/keys";
-pub(super) const OPENAI_STT_BASE_URL: &str = "https://api.openai.com/v1";
-pub(super) const OPENAI_STT_MODEL: &str = "gpt-4o-mini-transcribe";
+pub(super) use crate::cloud_api::{
+    DEFAULT_OPENAI_BASE_URL as OPENAI_STT_BASE_URL, OPENAI_MODEL as OPENAI_STT_MODEL,
+};
 pub(super) const OPENAI_POST_MODEL: &str = "gpt-4o-mini";
 pub(super) const OPENAI_KEYS_URL: &str = "https://platform.openai.com/api-keys";
 pub(super) const STT_API_KEY_ENV: &str = "VOICEPI_STT_API_KEY";
@@ -25,120 +25,6 @@ pub(super) const POST_API_KEY_ENV: &str = "VOICEPI_POST_API_KEY";
 const CREDENTIAL_SERVICE: &str = "whisper-dictate";
 
 pub(super) const CUSTOM_STT_BASE_URL: &str = "http://localhost:8000/v1";
-/// Local NIM exposes the Riva streaming API on 50051. Port 9000 is the NIM
-/// HTTP/WebSocket surface and cannot be used by this application's gRPC
-/// streaming client.
-pub(super) const NEMOTRON_STT_BASE_URL: &str = "grpc://localhost:50051";
-/// NVIDIA's public hosted Nemotron function. It currently serves the
-/// English-only profile and requires the provider-scoped Nemotron API key.
-pub(super) const NEMOTRON_HOSTED_STT_BASE_URL: &str = "https://grpc.nvcf.nvidia.com:443";
-/// Default for a fresh Nemotron selection. The app downloads the official
-/// runtime/model into the user cache and decodes locally; users who already
-/// run a NIM can replace this with `grpc://localhost:50051`.
-pub(super) const NEMOTRON_IN_PROCESS_STT_BASE_URL: &str =
-    crate::cloud_api::NEMOTRON_IN_PROCESS_ENDPOINT;
-/// Retained only to migrate configs created by older builds. It must not be
-/// offered as a new default because `/v1/audio/transcriptions` is not the
-/// Nemotron NIM protocol.
-pub(super) const NEMOTRON_LEGACY_HTTP_STT_BASE_URL: &str = "http://localhost:9000/v1";
-/// Nemotron's English-only profile. The NIM deployment must be started with
-/// `NIM_TAGS_SELECTOR=type=en-US` when this model is selected.
-pub(super) const NEMOTRON_ENGLISH_STT_MODEL: &str =
-    crate::dictate::backends::cloud_transcribe::NEMOTRON_ENGLISH_MODEL;
-/// Nemotron's 40-locale profile. This is the default because it is the only
-/// profile that can honour the UI's Auto language setting.
-pub(super) const NEMOTRON_MULTI_STT_MODEL: &str =
-    crate::dictate::backends::cloud_transcribe::NEMOTRON_MULTI_MODEL;
-/// Backwards-compatible name for the multilingual Nemotron model.
-pub(super) const NEMOTRON_STT_MODEL: &str = NEMOTRON_MULTI_STT_MODEL;
-pub(super) const NEMOTRON_STT_MODEL_OPTIONS: &[(&str, &str)] = &[
-    (
-        NEMOTRON_ENGLISH_STT_MODEL,
-        "English — Nemotron Speech Streaming 0.6B",
-    ),
-    (
-        NEMOTRON_MULTI_STT_MODEL,
-        "Multilingual / Auto — Nemotron 3.5 ASR 0.6B",
-    ),
-];
-
-/// The compact language values persisted by the shared settings schema. The
-/// multilingual Nemotron profile supports these language families (with the
-/// regional BCP-47 locale selected at the gRPC boundary); do not add a value
-/// here without also adding it to `NEMOTRON_MULTI_LANGUAGE_LOCALES` in the
-/// backend module.
-pub(super) const NEMOTRON_MULTI_LANGUAGE_OPTIONS: &[(&str, &str)] = &[
-    ("", "Auto (detect)"),
-    ("ar", "Arabic"),
-    ("bg", "Bulgarian"),
-    ("zh", "Chinese (Simplified)"),
-    ("hr", "Croatian"),
-    ("cs", "Czech"),
-    ("da", "Danish"),
-    ("nl", "Dutch"),
-    ("en", "English"),
-    ("et", "Estonian"),
-    ("fi", "Finnish"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("el", "Greek"),
-    ("he", "Hebrew"),
-    ("hi", "Hindi"),
-    ("hu", "Hungarian"),
-    ("it", "Italian"),
-    ("ja", "Japanese"),
-    ("ko", "Korean"),
-    ("lv", "Latvian"),
-    ("lt", "Lithuanian"),
-    ("mt", "Maltese"),
-    ("nb", "Norwegian Bokmål"),
-    ("nn", "Norwegian Nynorsk"),
-    ("pl", "Polish"),
-    ("pt", "Portuguese"),
-    ("ro", "Romanian"),
-    ("ru", "Russian"),
-    ("sk", "Slovak"),
-    ("sl", "Slovenian"),
-    ("es", "Spanish"),
-    ("sv", "Swedish"),
-    ("th", "Thai"),
-    ("tr", "Turkish"),
-    ("uk", "Ukrainian"),
-    ("vi", "Vietnamese"),
-];
-
-pub(super) const ENGLISH_LANGUAGE_OPTIONS: &[(&str, &str)] = &[("en", "English")];
-pub(super) const GENERAL_LANGUAGE_OPTIONS: &[(&str, &str)] = &[
-    ("", "Auto"),
-    ("da", "Danish"),
-    ("en", "English"),
-    ("de", "German"),
-    ("fr", "French"),
-    ("sv", "Swedish"),
-    ("nb", "Norwegian"),
-    ("nl", "Dutch"),
-    ("es", "Spanish"),
-    ("it", "Italian"),
-];
-
-pub(super) fn language_options_for(
-    backend: SttBackendMode,
-    provider: CloudProvider,
-    model: &str,
-) -> &'static [(&'static str, &'static str)] {
-    if backend != SttBackendMode::Cloud {
-        return GENERAL_LANGUAGE_OPTIONS;
-    }
-    if provider == CloudProvider::Nemotron {
-        if crate::dictate::backends::cloud_transcribe::is_nemotron_english_model(model) {
-            ENGLISH_LANGUAGE_OPTIONS
-        } else {
-            NEMOTRON_MULTI_LANGUAGE_OPTIONS
-        }
-    } else {
-        GENERAL_LANGUAGE_OPTIONS
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CloudProvider {
@@ -147,8 +33,6 @@ pub(super) enum CloudProvider {
     /// Self-hosted OpenAI-compatible endpoint (e.g. a local faster-whisper
     /// container). The base URL and model are user-managed and never normalized.
     Custom,
-    /// NVIDIA Nemotron 3.5 ASR served by a local or remote NIM endpoint.
-    Nemotron,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +47,6 @@ impl CloudProvider {
             "groq" => Some(Self::Groq),
             "openai" => Some(Self::OpenAi),
             "custom" => Some(Self::Custom),
-            "nemotron" => Some(Self::Nemotron),
             _ => None,
         }
     }
@@ -178,11 +61,6 @@ impl CloudProvider {
             .contains("api.groq.com")
         {
             Self::Groq
-        } else if crate::cloud_api::is_nemotron_in_process_endpoint(&settings.stt_base_url)
-            || crate::cloud_api::is_hosted_nemotron_endpoint(&settings.stt_base_url)
-            || crate::cloud_api::is_nemotron_grpc_endpoint("nemotron", &settings.stt_base_url)
-        {
-            Self::Nemotron
         } else {
             Self::OpenAi
         }
@@ -193,7 +71,6 @@ impl CloudProvider {
             Self::Groq => "groq",
             Self::OpenAi => "openai",
             Self::Custom => "custom",
-            Self::Nemotron => "nemotron",
         }
     }
 
@@ -202,7 +79,6 @@ impl CloudProvider {
             Self::Groq => "Groq",
             Self::OpenAi => "OpenAI",
             Self::Custom => "Custom (OpenAI-compatible)",
-            Self::Nemotron => "Nemotron 3.5 ASR (NVIDIA NIM)",
         }
     }
 
@@ -213,7 +89,6 @@ impl CloudProvider {
             // Seed for a fresh self-hosted setup; the user edits it freely and it
             // is never normalized back.
             Self::Custom => CUSTOM_STT_BASE_URL,
-            Self::Nemotron => NEMOTRON_STT_BASE_URL,
         }
     }
 
@@ -222,7 +97,6 @@ impl CloudProvider {
             Self::Groq => GROQ_STT_MODEL,
             Self::OpenAi => OPENAI_STT_MODEL,
             Self::Custom => "",
-            Self::Nemotron => NEMOTRON_STT_MODEL,
         }
     }
 
@@ -233,14 +107,6 @@ impl CloudProvider {
             // No preset list — the model id is whatever the self-hosted server
             // expects, so the UI shows a free-text field instead of a combo.
             Self::Custom => &[],
-            Self::Nemotron => &[NEMOTRON_ENGLISH_STT_MODEL, NEMOTRON_MULTI_STT_MODEL],
-        }
-    }
-
-    pub(super) fn labeled_model_options(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Nemotron => NEMOTRON_STT_MODEL_OPTIONS,
-            _ => &[],
         }
     }
 
@@ -249,7 +115,6 @@ impl CloudProvider {
             Self::Groq => GROQ_KEYS_URL,
             Self::OpenAi => OPENAI_KEYS_URL,
             Self::Custom => "",
-            Self::Nemotron => "",
         }
     }
 
@@ -258,7 +123,6 @@ impl CloudProvider {
             Self::Groq => "stt-api-key:groq",
             Self::OpenAi => "stt-api-key:openai",
             Self::Custom => "stt-api-key:custom",
-            Self::Nemotron => "stt-api-key:nemotron",
         }
     }
 }
@@ -363,7 +227,6 @@ pub(super) fn load_stt_api_key_from_env(provider: CloudProvider) -> Option<Strin
         CloudProvider::OpenAi => &["VOICEPI_STT_API_KEY", "OPENAI_API_KEY"],
         // Self-hosted servers usually need no key; honour an explicit one if set.
         CloudProvider::Custom => &["VOICEPI_STT_API_KEY"],
-        CloudProvider::Nemotron => &["VOICEPI_STT_API_KEY"],
     };
     candidates
         .iter()
@@ -621,70 +484,5 @@ fn configure_keyring_store() -> std::result::Result<(), keyring_core::Error> {
         Err(Error::NotSupportedByStore(
             "No OS credential store is configured for this platform".to_owned(),
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nemotron_model_options_keep_profile_ids_and_labels_aligned() {
-        assert_eq!(
-            CloudProvider::Nemotron.model_options(),
-            &[NEMOTRON_ENGLISH_STT_MODEL, NEMOTRON_MULTI_STT_MODEL]
-        );
-        assert_eq!(
-            CloudProvider::Nemotron.labeled_model_options(),
-            NEMOTRON_STT_MODEL_OPTIONS
-        );
-        assert_eq!(
-            CloudProvider::Nemotron.default_model(),
-            NEMOTRON_MULTI_STT_MODEL
-        );
-    }
-
-    #[test]
-    fn language_picker_is_restricted_to_the_selected_nemotron_profile() {
-        assert_eq!(
-            language_options_for(
-                SttBackendMode::Cloud,
-                CloudProvider::Nemotron,
-                NEMOTRON_ENGLISH_STT_MODEL
-            ),
-            ENGLISH_LANGUAGE_OPTIONS
-        );
-        let multilingual = language_options_for(
-            SttBackendMode::Cloud,
-            CloudProvider::Nemotron,
-            NEMOTRON_MULTI_STT_MODEL,
-        );
-        assert!(multilingual.contains(&("", "Auto (detect)")));
-        assert!(multilingual.contains(&("da", "Danish")));
-        assert!(multilingual.contains(&("en", "English")));
-        assert!(multilingual.contains(&("nn", "Norwegian Nynorsk")));
-        assert!(multilingual.iter().all(|(value, _)| {
-            crate::dictate::backends::cloud_transcribe::is_nemotron_supported_language_hint(value)
-        }));
-        assert_eq!(
-            language_options_for(
-                SttBackendMode::Cloud,
-                CloudProvider::Groq,
-                NEMOTRON_MULTI_STT_MODEL
-            ),
-            GENERAL_LANGUAGE_OPTIONS
-        );
-    }
-
-    #[test]
-    fn local_whisper_ignores_stale_nemotron_provider_for_language_picker() {
-        assert_eq!(
-            language_options_for(
-                SttBackendMode::Whisper,
-                CloudProvider::Nemotron,
-                NEMOTRON_ENGLISH_STT_MODEL,
-            ),
-            GENERAL_LANGUAGE_OPTIONS
-        );
     }
 }

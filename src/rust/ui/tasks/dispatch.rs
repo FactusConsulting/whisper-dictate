@@ -26,8 +26,6 @@ impl WhisperDictateApp {
             let task_error_revision = self.background_task_error_revision.take();
             self.background_task = None;
             self.background_task_label = None;
-            self.nemotron_probe_active = None;
-            self.nemotron_probe_settings = None;
             self.append_runtime_log(format!(
                 "[ui] {} completed: {}",
                 result.label, result.command
