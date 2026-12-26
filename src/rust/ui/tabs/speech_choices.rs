@@ -257,12 +257,14 @@ impl WhisperDictateApp {
                 model: self.preferred_model(provider),
             });
         }
-        let enabled = self.settings.stt_backend == "openai";
+        if SttBackendMode::from_raw(&self.settings.stt_backend) != SttBackendMode::Cloud {
+            return None;
+        }
         let provider = self.current_cloud_provider();
         let mut provider_id = provider.id().to_owned();
         combo_enabled_labeled_short(
             ui,
-            enabled,
+            true,
             "Cloud STT provider",
             &mut provider_id,
             CLOUD_PROVIDER_OPTIONS,
@@ -280,7 +282,7 @@ impl WhisperDictateApp {
             return None;
         }
         let mut model = self.settings.stt_model.clone();
-        combo_enabled(ui, enabled, "Cloud STT model", &mut model, provider.model_options(),
+        combo_enabled(ui, true, "Cloud STT model", &mut model, provider.model_options(),
             "GPT-Transcribe sends completed recordings. GPT-Live-Transcribe streams audio while you speak, including cancelled recordings.");
         if model != self.settings.stt_model {
             let model = provider

@@ -16,6 +16,8 @@ impl WhisperDictateApp {
         // Everything below the "Post processor" selector only applies once a
         // processor is chosen — grey it out and lock it while post is disabled.
         let post_enabled = self.settings.post_processor != "none";
+        // Redaction applies only to text sent to a cloud processor.
+        let redaction_applies = self.settings.post_processor != "ollama";
         let language = self.settings.ui_language.clone();
         settings_grid("post_processing_settings")
             .show(ui, |ui| {
@@ -91,7 +93,7 @@ impl WhisperDictateApp {
                         self.post_api_key_section(ui, provider);
                     }
                 }
-                if setting_visible(mode, "post_redact") {
+                if redaction_applies && setting_visible(mode, "post_redact") {
                     checkbox_enabled(
                         ui,
                         post_enabled,
@@ -100,7 +102,7 @@ impl WhisperDictateApp {
                         "Before OpenAI-compatible post-processing, replace sensitive local text with placeholders and restore it afterward when possible.",
                     );
                 }
-                if setting_visible(mode, "post_redact_terms") {
+                if redaction_applies && setting_visible(mode, "post_redact_terms") {
                     text_enabled(
                         ui,
                         post_enabled,
