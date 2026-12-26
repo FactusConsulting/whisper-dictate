@@ -269,6 +269,11 @@ impl WhisperDictateApp {
         openai_hints(&self.settings)
     }
 
+    pub(in crate::ui) fn openai_live_selected(&self) -> bool {
+        self.supports_openai_hints()
+            && self.settings.stt_model.trim() == crate::cloud_api::OPENAI_LIVE_MODEL
+    }
+
     pub(in crate::ui) fn reset_unsupported_language(&mut self) {
         if self.settings.lang == "da,en" && !self.supports_openai_hints() {
             self.settings.lang.clear();

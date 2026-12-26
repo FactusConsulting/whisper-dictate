@@ -43,13 +43,13 @@ impl WhisperDictateApp {
             ui.label(egui::RichText::new(message).weak());
         }
 
-        if whisper_available
-            && (mode == SettingsMode::Advanced || backend == SttBackendMode::Whisper)
-        {
-            self.whisper_group(ui, stock_model_fits, fitting_custom_bytes);
-        }
-        if mode == SettingsMode::Advanced || backend == SttBackendMode::Cloud {
-            self.online_stt_group(ui);
+        // Each engine's controls render only while that engine is selected.
+        match backend {
+            SttBackendMode::Whisper if whisper_available => {
+                self.whisper_group(ui, stock_model_fits, fitting_custom_bytes);
+            }
+            SttBackendMode::Whisper => {}
+            SttBackendMode::Cloud => self.online_stt_group(ui),
         }
         ui.add_space(6.0);
         self.general_group(ui, whisper_available);
@@ -67,7 +67,6 @@ impl WhisperDictateApp {
         let palette = ui_palette(&self.settings.ui_theme);
         let language = self.settings.ui_language.clone();
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
-        let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
         let model_fallback = self.pending_whisper_model_env_fallback();
         scope_group(
             ui,
@@ -102,7 +101,7 @@ impl WhisperDictateApp {
                 let model_downloads = &self.whisper_model_downloads;
                 combo_model_vram(
                     ui,
-                    backend == SttBackendMode::Whisper,
+                    true,
                     "Whisper model",
                     &mut self.settings.model,
                     model_fallback.as_deref(),
@@ -138,7 +137,6 @@ impl WhisperDictateApp {
         let language = self.settings.ui_language.clone();
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
-        let enabled = backend == SttBackendMode::Cloud;
         let provider = self.current_cloud_provider();
         let title = if self.local_hviske_model().is_some() {
             "Local Hviske"
@@ -148,8 +146,8 @@ impl WhisperDictateApp {
         scope_group(ui, palette, title, "speech_online", |ui| {
             if provider == CloudProvider::Custom && mode == SettingsMode::Advanced {
                 let before = self.settings.stt_model.clone();
-                self.custom_model_field(ui, enabled, &before);
-                self.hviske_model_options(ui, enabled, false);
+                self.custom_model_field(ui, true, &before);
+                self.hviske_model_options(ui, true, false);
                 if self.settings.stt_model != before {
                     let model = self.settings.stt_model.clone();
                     self.record_nullable_selection("stt_model", &model);
@@ -160,7 +158,7 @@ impl WhisperDictateApp {
                 self.local_only_blocks_cloud_note(ui, palette, mode, backend);
                 if mode == SettingsMode::Advanced {
                     text_enabled(
-                        ui, enabled && provider == CloudProvider::Custom,
+                        ui, provider == CloudProvider::Custom,
                         "Cloud STT API URL", &mut self.settings.stt_base_url,
                         "Only Custom accepts a user-managed URL. Dictation sends audio and the configured key to this endpoint.",
                     );
@@ -174,7 +172,7 @@ impl WhisperDictateApp {
                         ui, "Send dictionary keywords", &mut self.settings.stt_keywords,
                         "Send selected dictionary terms as keyword hints to OpenAI. Local replacements are independent.",
                     );
-                    if self.settings.stt_model == crate::cloud_api::OPENAI_LIVE_MODEL {
+                    if self.openai_live_selected() {
                         ui.label("");
                         ui.colored_label(palette.warn_text, "OpenAI Live streams audio as you speak, including cancelled recordings.");
                         ui.end_row();
@@ -185,7 +183,7 @@ impl WhisperDictateApp {
                 numeric_enabled(
                     ui,
                     &language,
-                    enabled,
+                    true,
                     "stt_timeout_ms",
                     "Cloud STT timeout ms",
                     &mut self.settings.stt_timeout_ms,
@@ -193,21 +191,17 @@ impl WhisperDictateApp {
                 );
             }
             if local_hviske {
-                if enabled {
-                    self.local_hviske_test_row(ui);
-                }
+                self.local_hviske_test_row(ui);
             } else if setting_visible(mode, "stt_api_key") {
                 password_enabled(
                     ui,
-                    enabled,
+                    true,
                     "Cloud STT API key",
                     &mut self.stt_api_key_input,
                     &mut self.stt_api_key_reveal_until,
                     "Save this provider’s key separately from config.json.",
                 );
-                if enabled {
-                    self.cloud_stt_key_section(ui, provider);
-                }
+                self.cloud_stt_key_section(ui, provider);
             }
         });
     }
