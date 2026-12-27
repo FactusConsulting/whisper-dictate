@@ -93,7 +93,7 @@ shipping-vulkan = ["shipping", "whisper-rs-vulkan"]
 [dependencies]
 anyhow = "1.0"
 http = "1.3"
-base64 = "0.22"
+base64 = "0.23"
 tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 # Unicode default case-folding (full C+F mappings — `ß → ss`, `İ → i\u{307}`,
 # ligatures, etc.). Used by `benchmark::scoring` to keep WER/CER/term-match
