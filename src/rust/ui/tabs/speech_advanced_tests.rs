@@ -93,21 +93,74 @@ fn simple_mode_shows_tasks_and_only_local_controls_for_whisper() {
 }
 
 #[test]
-fn advanced_mode_shows_every_speech_row() {
-    let mut app = app_in_mode(SettingsMode::Advanced);
-    app.gpu_total_mb = Some(8192);
-    let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
-
-    for visible in [
+fn advanced_mode_shows_only_the_selected_engines_controls() {
+    const LOCAL: &[&str] = &[
+        "Local Whisper",
+        "Whisper model",
+        "Whisper model downloads",
         "Device",
-        "Toggle mode",
+    ];
+    const CLOUD: &[&str] = &[
+        "Cloud STT provider",
+        "Cloud STT model",
         "Cloud STT API URL",
         "Cloud STT timeout ms",
+        "Cloud STT API key",
+    ];
+    let _lock = crate::test_env_lock::lock_env();
+    let _path = EnvVarGuard::remove(crate::ui::app::WHISPER_MODEL_PATH_ENV);
+    for (backend, provider, visible, hidden) in [
+        ("whisper", "openai", LOCAL, CLOUD),
+        ("openai", "openai", CLOUD, LOCAL),
+        ("openai", "groq", CLOUD, LOCAL),
+        ("openai", "custom", CLOUD, LOCAL),
     ] {
-        assert!(
-            contains_text(&texts, visible),
-            "'{visible}' must be visible in Advanced mode, got: {texts:?}"
+        let mut app = app_in_mode(SettingsMode::Advanced);
+        app.gpu_total_mb = Some(8192);
+        app.settings.stt_backend = backend.to_owned();
+        app.settings.stt_provider = provider.to_owned();
+        let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
+
+        for label in visible.iter().chain(&["Speech engine", "Toggle mode"]) {
+            assert!(
+                texts.contains(*label),
+                "'{label}' missing for {backend}/{provider}: {texts:?}"
+            );
+        }
+        for label in hidden {
+            assert!(
+                !texts.contains(*label),
+                "'{label}' must be hidden for {backend}/{provider}: {texts:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn live_preview_is_shown_only_for_engines_that_have_a_preview() {
+    for (backend, provider, model, shown) in [
+        ("whisper", "openai", "", true),
+        (
+            "openai",
+            "openai",
+            crate::cloud_api::OPENAI_LIVE_MODEL,
+            true,
+        ),
+        ("openai", "openai", OPENAI_STT_MODEL, false),
+        ("openai", "groq", "whisper-large-v3-turbo", false),
+    ] {
+        let mut app = app_in_mode(SettingsMode::Advanced);
+        app.settings.stt_backend = backend.to_owned();
+        app.settings.stt_provider = provider.to_owned();
+        app.settings.stt_model = model.to_owned();
+        let texts = rendered_texts_for_tab(&mut app, Tab::Quality);
+
+        assert_eq!(
+            contains_text(&texts, "Live preview seconds"),
+            shown,
+            "{backend}/{provider}/{model}"
         );
+        assert!(contains_text(&texts, "Initial prompt"));
     }
 }
 
@@ -123,7 +176,8 @@ fn cpu_only_speech_omits_local_model_controls_but_keeps_hosted_options() {
         &texts,
         "Local Whisper needs a compatible GPU"
     ));
-    assert!(contains_text(&texts, "Cloud STT provider"));
+    assert!(contains_text(&texts, "Speech engine"));
+    assert!(!contains_text(&texts, "Cloud STT provider"));
 }
 
 #[test]

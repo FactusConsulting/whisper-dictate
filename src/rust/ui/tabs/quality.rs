@@ -82,28 +82,7 @@ impl WhisperDictateApp {
             },
         );
 
-        ui.add_space(10.0);
-
-        // Native Whisper quality and guard settings.
-        scope_group(
-            ui,
-            palette,
-            ui_text(&language, UiTextKey::QualityGroupWhisper),
-            "quality_whisper",
-            |ui| {
-                numeric_help(
-                    ui,
-                    &language,
-                    "preview_seconds",
-                    "Live preview seconds",
-                    &mut self.settings.preview_seconds,
-                    "While recording, transcribe the buffer this often (seconds) so the live card shows the sentence growing. 0 disables. LOCAL Whisper backend only — ignored for cloud STT. The final result at key release is unchanged.",
-                );
-            },
-        );
-
-        // The Parakeet-specific quality group is gone
-        // ("Parakeet min seconds") together with the backend.
+        self.live_preview_group(ui, palette, &language);
 
         ui.add_space(12.0);
         let show_initial_prompt_help = label_with_help(
@@ -124,5 +103,33 @@ impl WhisperDictateApp {
             &initial_prompt_before,
             &initial_prompt_after,
         );
+    }
+
+    /// The live-preview interval. Local Whisper re-transcribes at this interval;
+    /// for OpenAI Live only zero/non-zero matters. Other cloud models have no
+    /// preview, so the group is hidden for them.
+    fn live_preview_group(&mut self, ui: &mut egui::Ui, palette: UiPalette, language: &str) {
+        let (heading, help) = match SttBackendMode::from_raw(&self.settings.stt_backend) {
+            SttBackendMode::Whisper => (
+                ui_text(language, UiTextKey::QualityGroupWhisper),
+                "While recording, transcribe the buffer this often (seconds) so the live card shows the sentence growing. 0 disables. The final result at key release is unchanged.",
+            ),
+            SttBackendMode::Cloud if self.openai_live_selected() => (
+                "OpenAI Live",
+                "0 hides the live preview; any other value shows text as OpenAI returns it. Hiding the preview does not stop audio streaming.",
+            ),
+            SttBackendMode::Cloud => return,
+        };
+        ui.add_space(10.0);
+        scope_group(ui, palette, heading, "quality_live_preview", |ui| {
+            numeric_help(
+                ui,
+                language,
+                "preview_seconds",
+                "Live preview seconds",
+                &mut self.settings.preview_seconds,
+                help,
+            );
+        });
     }
 }

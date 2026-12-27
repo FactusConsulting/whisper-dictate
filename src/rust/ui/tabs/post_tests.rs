@@ -64,7 +64,7 @@ fn simple_mode_renders_only_the_two_essential_post_rows() {
 
 #[test]
 fn advanced_mode_still_renders_every_post_row() {
-    let mut app = app_in_mode(SettingsMode::Advanced, "ollama");
+    let mut app = app_in_mode(SettingsMode::Advanced, "groq");
 
     let texts = rendered_texts_for_tab(&mut app, Tab::Post);
 
@@ -75,6 +75,18 @@ fn advanced_mode_still_renders_every_post_row() {
             contains_text(&texts, visible),
             "'{visible}' must be visible in Advanced mode, got: {texts:?}"
         );
+    }
+}
+
+#[test]
+fn local_post_processor_hides_cloud_redaction() {
+    let mut app = app_in_mode(SettingsMode::Advanced, "ollama");
+
+    let texts = rendered_texts_for_tab(&mut app, Tab::Post);
+
+    assert!(contains_text(&texts, "Post base URL"));
+    for hidden in ["Cloud redaction", "Redaction terms"] {
+        assert!(!contains_text(&texts, hidden), "'{hidden}' is cloud-only");
     }
 }
 

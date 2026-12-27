@@ -17,9 +17,41 @@ impl eframe::App for WhisperDictateApp {
         // temporary lifetime extension; pass it as `&ctx` where a `&Context` is
         // needed.
         let ctx = ui.ctx().clone();
+        self.render(ui, &ctx);
+        self.open_clicked_links(&ctx, open_url);
+    }
+}
+
+impl WhisperDictateApp {
+    /// Open links clicked during this pass. eframe's own URL opener is not
+    /// compiled in; `open_url` also keeps credentials out of the browser's
+    /// environment.
+    pub(in crate::ui) fn open_clicked_links(
+        &mut self,
+        ctx: &egui::Context,
+        open: impl Fn(&str) -> anyhow::Result<()>,
+    ) {
+        let mut urls = Vec::new();
+        ctx.output_mut(|output| {
+            output.commands.retain(|command| match command {
+                egui::OutputCommand::OpenUrl(link) => {
+                    urls.push(link.url.clone());
+                    false
+                }
+                _ => true,
+            });
+        });
+        for url in urls {
+            if let Err(err) = open(&url) {
+                self.settings_status = format!("Could not open {url}: {err}");
+            }
+        }
+    }
+
+    fn render(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Hidden logic sees the last visible frame's input, so consume hotkey
         // capture events only during a real egui pass.
-        self.poll_hotkey_capture(&ctx);
+        self.poll_hotkey_capture(ctx);
         // Launch-time auto-start (`ui_autostart_runtime`): fires on the pass
         // AFTER the first painted frame, so the window is up and the runtime
         // log is on screen before the start (or its skip reason) is reported.
@@ -29,9 +61,9 @@ impl eframe::App for WhisperDictateApp {
         // placed ahead of the compact-mode early return so that branch cannot
         // strand the one-shot.
         self.poll_autostart_runtime();
-        self.poll_gpu_start(&ctx);
+        self.poll_gpu_start(ctx);
         let palette = ui_palette(&self.settings.ui_theme);
-        apply_ui_theme(&ctx, &self.settings.ui_text_scale, &self.settings.ui_theme);
+        apply_ui_theme(ctx, &self.settings.ui_text_scale, &self.settings.ui_theme);
 
         // Compact mode: a single tiny CentralPanel with one control row — no
         // sidebar, tabs, log, or message bars. The viewport is already resized
@@ -53,13 +85,13 @@ impl eframe::App for WhisperDictateApp {
         // that decides its width and oscillate; see `sidebar_width.rs`.
         let sidebar_mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let sidebar_panel_width = sidebar_content_width(
-            &ctx,
+            ctx,
             sidebar_mode,
             &self.settings.ui_language,
             &self.settings.ui_text_scale,
             ui.available_width(),
         );
-        paint_sidebar_bridge(&ctx, palette, sidebar_panel_width);
+        paint_sidebar_bridge(ctx, palette, sidebar_panel_width);
 
         egui::Panel::left("primary_navigation")
             .resizable(false)
