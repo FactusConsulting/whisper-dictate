@@ -65,14 +65,16 @@ impl ksni::Tray for StatusItem {
         }
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _xdg_token: Option<String>) {
         self.activate.store(true, Ordering::Release);
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![ksni::menu::StandardItem {
             label: "Open Whisper Dictate".into(),
-            activate: Box::new(|this: &mut Self| this.activate.store(true, Ordering::Release)),
+            activate: Box::new(|this: &mut Self, _xdg_token| {
+                this.activate.store(true, Ordering::Release);
+            }),
             ..Default::default()
         }
         .into()]
