@@ -254,6 +254,7 @@ pub(crate) mod loopback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
 
     fn dial(key: &str) -> Result<Socket> {
         connect(
@@ -354,5 +355,26 @@ mod tests {
                 .unwrap_err();
         assert!(!format!("{error:#}").contains("secret selection"));
         assert!(parse_event(r#"{"text":"not an event"}"#).is_err());
+    }
+
+    /// rustls panics when it cannot pick one crypto provider from the crate
+    /// features, so a dependency that adds a second one must fail here.
+    #[test]
+    fn tls_setup_selects_a_crypto_provider_without_panicking() {
+        use std::io::{Read, Write};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut record_type = [0];
+            peer.read_exact(&mut record_type).unwrap();
+            let _ = peer.write_all(b"not a TLS server");
+            record_type[0]
+        });
+        let request = "wss://localhost/".into_client_request().unwrap();
+
+        assert!(tungstenite::client_tls_with_config(request, stream, None, None).is_err());
+        assert_eq!(server.join().unwrap(), 0x16, "expected a TLS handshake");
     }
 }
