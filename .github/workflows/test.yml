@@ -303,7 +303,7 @@ jobs:
           name: sonar-python-coverage
       - name: SonarQube Scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
 
   legacy-installer:
     needs: changes
