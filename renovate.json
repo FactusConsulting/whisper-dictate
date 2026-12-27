@@ -3,7 +3,7 @@
   "extends": ["local>FactusConsulting/renovate-config"],
   "packageRules": [
     {
-      "description": "eframe and egui_material_icons both expose egui types at GUI startup and each pins one egui minor (eframe 0.37 / icons 0.9 -> egui 0.37). Bumping either alone fails to compile with mismatched egui::Context types, so update them in one PR.",
+      "description": "eframe and egui_material_icons both expose egui types at GUI startup and each pins one egui minor (eframe 0.38 / icons 0.10 -> egui 0.38). Bumping either alone fails to compile with mismatched egui::Context types, so update them in one PR.",
       "matchPackageNames": ["eframe", "egui_material_icons"],
       "groupName": "egui"
     }

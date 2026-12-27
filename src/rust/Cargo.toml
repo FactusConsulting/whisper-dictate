@@ -2,7 +2,7 @@
 name = "whisper-dictate-app"
 version = "4.2.1"
 edition = "2021"
-# Floor set by the egui/eframe 0.37 family (`cargo metadata` rust_version);
+# Floor set by the egui/eframe 0.38 family (`cargo metadata` rust_version);
 # `rust-toolchain.toml` pins the exact channel builds and CI actually use.
 rust-version = "1.95"
 license = "MIT"
@@ -117,18 +117,18 @@ ctrlc = "3.4"
 # `--no-default-features --features ui-egui-wgpu` and is exercised by the
 # periodic renderer-matrix CI workflow.
 # eframe and egui_material_icons must move together because both expose egui
-# types at the initialize call below. eframe 0.37 and icons 0.9 both use egui
-# 0.37, avoiding incompatible egui::Context values in the GUI startup path.
+# types at the initialize call below. eframe 0.38 and icons 0.10 both use egui
+# 0.38, avoiding incompatible egui::Context values in the GUI startup path.
 # `clipboard` is required for `Context::copy_text` to reach the OS clipboard;
 # without it egui keeps copied text inside the app.
-eframe = { version = "0.37", default-features = false, features = [
+eframe = { version = "0.38", default-features = false, features = [
   "accesskit",
   "clipboard",
   "default_fonts",
   "wayland",
   "x11",
 ] }
-egui_material_icons = "0.9.0"
+egui_material_icons = "0.10.0"
 regex = "1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -273,7 +273,7 @@ litrs = "1.0"
 # GitHub's general Windows test runners expose no OpenGL context. Keep the
 # native minimized-viewport smoke independent of the shipped glow renderer by
 # giving test builds eframe's WGPU/WARP backend as a headless-safe option.
-eframe = { version = "0.37", default-features = false, features = ["wgpu"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu"] }
 
 # Windows intermittently denies rustc access while finalizing incremental cache
 # directories, which turns clean builds/tests into noisy warnings. Full rebuilds
