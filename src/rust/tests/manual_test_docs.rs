@@ -100,8 +100,8 @@ fn manual_test_readme_requires_app_restart_before_post_key_utterance() {
 #[test]
 fn manual_test_readme_keeps_a_usable_stt_backend_after_deleting_the_credential() {
     // `cloud_stt_missing_api_key()` (`src/rust/ui/app.rs`) is true
-    // whenever `stt_backend == "openai"`, the endpoint is neither loopback
-    // nor the in-process Nemotron endpoint, and the key input is empty --
+    // whenever `stt_backend == "openai"`, the endpoint is remote,
+    // and the key input is empty --
     // and `start_runtime` (`src/rust/ui/app/runtime_lifecycle.rs`) returns
     // BEFORE starting the runtime in that case. Step 4 deletes exactly that
     // credential, so the README must tell the tester how to keep a

@@ -1,31 +1,16 @@
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::dictate::backends::cloud_transcribe::NEMOTRON_MODEL;
 use crate::dictate::CloudTranscribeConfig;
 use crate::dictate::{TranscribeBackend, TranscribeError, TranscribeResult};
 use crate::dictionary::{Dictionary, Replacement, SessionDictionary};
 use crate::postprocess::settings_from_env_with;
+use crate::speech_backend::{build_cloud_backend, ConfiguredBackend};
 use crate::transcribe_file::{
-    build_cloud_backend, compact_text, dictionary_replacements_or_original,
-    initialize_after_input_validation, is_in_process_nemotron_config, load_configured_backend,
-    materialize_runtime_environment_with, prompt_for, report_language,
-    resolved_nemotron_model_identity, transcribe_path, validate_input_path, write_report,
-    ConfiguredBackend,
+    compact_text, dictionary_replacements_or_original, initialize_after_input_validation,
+    load_runtime, report_language, transcribe_path, validate_input_path, write_report,
 };
-
-#[test]
-fn empty_in_process_nemotron_model_reports_the_pinned_multilingual_identity() {
-    assert_eq!(
-        resolved_nemotron_model_identity(""),
-        crate::dictate::backends::cloud_transcribe::NEMOTRON_MULTI_MODEL
-    );
-    assert_eq!(
-        resolved_nemotron_model_identity(" custom.gguf "),
-        "custom.gguf"
-    );
-}
 
 struct RecordingBackend {
     seen: Mutex<Option<(usize, u32)>>,
@@ -130,15 +115,12 @@ fn backend_selection_accepts_live_values_and_rejects_unknown() {
 #[test]
 fn saved_parakeet_migrates_but_an_ambient_override_does_not() {
     let raw = serde_json::json!({"stt_backend": "parakeet"});
-    let settings = crate::config::AppSettings::from_value(raw.clone()).unwrap();
+    let settings = crate::config::AppSettings::from_value(raw).unwrap();
     assert_eq!(
-        ConfiguredBackend::from_runtime_sources(&raw, &settings, Some("parakeet")).unwrap(),
+        ConfiguredBackend::from_value(&settings.stt_backend).unwrap(),
         ConfiguredBackend::Whisper
     );
-
-    let empty = serde_json::json!({});
-    let defaults = crate::config::AppSettings::from_value(empty.clone()).unwrap();
-    assert!(ConfiguredBackend::from_runtime_sources(&empty, &defaults, Some("parakeet")).is_err());
+    assert!(ConfiguredBackend::from_value("parakeet").is_err());
 }
 
 #[test]
@@ -150,7 +132,7 @@ fn malformed_active_config_is_rejected_before_runtime_materialization() {
     let previous = std::env::var_os("VOICEPI_CONFIG");
     std::env::set_var("VOICEPI_CONFIG", &config);
 
-    let error = load_configured_backend().unwrap_err().to_string();
+    let error = load_runtime().unwrap_err().to_string();
 
     crate::config::test_support::restore_env("VOICEPI_CONFIG", previous);
     assert!(error.contains("load active configuration"));
@@ -165,95 +147,49 @@ fn cloud_config_accepts_documented_model_env_fallback() {
     let previous_config = std::env::var_os("VOICEPI_CONFIG");
     let previous_model = std::env::var_os("VOICEPI_STT_MODEL");
     std::env::set_var("VOICEPI_CONFIG", &config);
-    std::env::set_var("VOICEPI_STT_MODEL", "env-whisper-model");
-
-    let configured = load_configured_backend().unwrap();
-
+    std::env::set_var("VOICEPI_STT_MODEL", "gpt-transcribe");
+    let runtime = load_runtime().unwrap();
     crate::config::test_support::restore_env("VOICEPI_STT_MODEL", previous_model);
     crate::config::test_support::restore_env("VOICEPI_CONFIG", previous_config);
-    assert_eq!(configured, ConfiguredBackend::Cloud);
-}
-
-#[test]
-fn cloud_backend_is_canonical_before_saved_key_resolution() {
-    let writes = RefCell::new(Vec::<(String, String)>::new());
-    let attached = Cell::new(false);
-    let configured = ConfiguredBackend::from_value(" OPENAI ").unwrap();
-
-    materialize_runtime_environment_with(
-        configured,
-        || {
-            assert_eq!(
-                writes.borrow().as_slice(),
-                [("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned())]
-            );
-            vec![("VOICEPI_STT_BACKEND".to_owned(), " OPENAI ".to_owned())]
-        },
-        |name, value| writes.borrow_mut().push((name, value)),
-        || {
-            assert_eq!(
-                writes.borrow().last(),
-                Some(&("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()))
-            );
-            attached.set(true);
-        },
-    );
-
-    assert!(attached.get());
-}
-
-#[test]
-fn materialization_writes_explicit_clear_markers() {
-    let writes = RefCell::new(Vec::<(String, String)>::new());
-
-    materialize_runtime_environment_with(
-        ConfiguredBackend::Whisper,
-        || vec![("VOICEPI_LANG".to_owned(), String::new())],
-        |name, value| writes.borrow_mut().push((name, value)),
-        || {},
-    );
-
-    assert!(writes
-        .borrow()
-        .contains(&("VOICEPI_LANG".to_owned(), String::new())));
+    assert_eq!(runtime.settings().stt_model, "gpt-transcribe");
 }
 
 #[test]
 fn cloud_backend_rejects_missing_model_before_network() {
-    let missing_model =
-        build_cloud_backend(cloud_config("", "test-key"), &dictionary(), false, "openai")
-            .err()
-            .expect("empty model must be rejected");
+    let missing_model = build_cloud_backend(
+        cloud_config("", "test-key"),
+        &dictionary(),
+        false,
+        "openai",
+        true,
+    )
+    .err()
+    .expect("empty model must be rejected");
     assert!(missing_model.to_string().contains("configured stt_model"));
 }
 
 #[test]
-fn in_process_nemotron_marker_routes_explicit_gguf_without_saved_provider() {
-    let config = CloudTranscribeConfig {
-        base_url: "inproc://nemotron".to_owned(),
-        api_key: String::new(),
-        model: NEMOTRON_MODEL.to_owned(),
-        timeout_ms: 1_000,
-        language: None,
-        prompt: None,
-    };
-    assert!(is_in_process_nemotron_config(&config, ""));
-    assert!(is_in_process_nemotron_config(&config, "nemotron"));
-
-    let explicit_gguf = CloudTranscribeConfig {
-        model: r"C:\models\custom-nemotron.gguf".to_owned(),
-        ..config
-    };
-    assert!(is_in_process_nemotron_config(&explicit_gguf, ""));
+fn live_mode_never_posts_a_file_to_the_transcription_endpoint() {
+    let error = build_cloud_backend(
+        cloud_config("gpt-live-transcribe", "test-key"),
+        &dictionary(),
+        false,
+        "openai",
+        true,
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("push-to-talk"));
 }
 
 #[test]
 fn cloud_backend_rejects_missing_key_before_network() {
     let missing_key = build_cloud_backend(
-        cloud_config("whisper-1", ""),
+        cloud_config("gpt-transcribe", ""),
         &dictionary(),
         false,
         "openai",
+        true,
     )
     .err()
     .expect("empty API key must be rejected");
@@ -269,9 +205,15 @@ fn only_local_hviske_bypasses_the_file_transcription_key_check() {
         (model.alias(), "Custom STT provider"),
         (model.model_id(), "requires a saved API key"),
     ] {
-        let err = build_cloud_backend(cloud_config(model_id, ""), &dictionary(), true, "openai")
-            .err()
-            .expect("requires a Custom provider for local or a key for hosted Hviske");
+        let err = build_cloud_backend(
+            cloud_config(model_id, ""),
+            &dictionary(),
+            true,
+            "openai",
+            true,
+        )
+        .err()
+        .expect("requires a Custom provider for local or a key for hosted Hviske");
         assert!(err.to_string().contains(expected), "{err:#}");
     }
 }
@@ -279,40 +221,15 @@ fn only_local_hviske_bypasses_the_file_transcription_key_check() {
 #[test]
 fn cloud_backend_honors_local_only_privacy_gate() {
     let error = build_cloud_backend(
-        cloud_config("whisper-1", "test-key"),
+        cloud_config("gpt-transcribe", "test-key"),
         &dictionary(),
         true,
         "openai",
+        true,
     )
     .err()
     .expect("remote cloud endpoint must be blocked in local-only mode");
     assert!(error.to_string().contains("cloud backend rejected"));
-}
-
-#[test]
-fn environment_only_nemotron_config_keeps_model_inference_without_saved_provider() {
-    let raw = serde_json::json!({
-        "stt_backend": "openai",
-        "stt_model": NEMOTRON_MODEL,
-        "stt_base_url": "grpc://localhost:50051"
-    });
-    let provider = crate::config::explicit_stt_provider_from_raw(&raw).unwrap_or_default();
-    let config = CloudTranscribeConfig {
-        base_url: "grpc://localhost:50051".to_owned(),
-        api_key: String::new(),
-        model: NEMOTRON_MODEL.to_owned(),
-        timeout_ms: 1_000,
-        language: None,
-        prompt: None,
-    };
-
-    let backend = build_cloud_backend(config, &dictionary(), false, &provider).unwrap();
-
-    assert!(provider.is_empty());
-    assert_eq!(
-        backend.stt_impl(),
-        crate::dictate::provenance::STT_IMPL_CLOUD_NEMOTRON
-    );
 }
 
 #[test]
@@ -416,7 +333,7 @@ fn wav_is_decoded_then_dictionary_replacements_are_applied() {
 
 #[test]
 fn prompt_terms_stay_within_configured_budget() {
-    let prompt = prompt_for(&dictionary(), Some("Base prompt")).unwrap();
+    let prompt = dictionary().initial_prompt(Some("Base prompt")).unwrap();
     assert_eq!(prompt, "Base prompt\nVocabulary: Cloud Code");
     assert!(!prompt.contains("WhisperDictate"));
 }

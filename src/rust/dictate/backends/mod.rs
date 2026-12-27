@@ -26,12 +26,6 @@ pub mod cloud_transcribe;
 pub mod hallucination;
 #[cfg(feature = "rust-injection")]
 pub mod inject;
-#[cfg(feature = "nemotron-local")]
-mod nemotron_assets;
-#[cfg(feature = "nemotron-local")]
-mod nemotron_ffi;
-#[cfg(feature = "nemotron-local")]
-pub mod nemotron_local;
 // Per-utterance profile override slots shared by every transcribe backend.
 mod profile_overrides;
 // Runtime local-vs-cloud transcribe selector. Stock (generic over the
@@ -50,8 +44,6 @@ pub(crate) use inject::lock_pipeline;
 pub use inject::EnigoInjectBackend;
 #[cfg(all(feature = "rust-injection", any(target_os = "windows", test)))]
 pub(crate) use inject::RestoreState;
-#[cfg(feature = "nemotron-local")]
-pub use nemotron_local::{NemotronLocalBackendConfig, NemotronLocalTranscribeBackend};
 pub use production_transcribe::ProductionTranscribeBackend;
 #[cfg(feature = "whisper-rs-local")]
 pub use whisper_local::{WhisperLocalPreviewBackend, WhisperLocalTranscribeBackend};

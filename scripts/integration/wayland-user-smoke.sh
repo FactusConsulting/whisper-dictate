@@ -624,48 +624,6 @@ section "config get/set (persistence roundtrip)"
         info "set stderr: $(printf '%s\n' "$set_out" | head -n 2)"
     fi
 
-    # The in-process Nemotron path is intentionally config-only here: a
-    # hermetic Wayland smoke must not download the 700+ MB model or contact
-    # NVIDIA. Verify that the shipped CLI accepts the zero-config provider
-    # marker and official model id; the feature-gated Rust tests cover the
-    # actual asset/bootstrap and recognizer load.
-    nemotron_set_rc=0
-    # Configure the provider, endpoint, and model while the existing engine
-    # is still Whisper. Enabling the cloud engine first would validate the
-    # incomplete snapshot and reject the empty model before these fields land.
-    nemotron_set_out="$(wd config set stt_provider nemotron 2>&1)" || nemotron_set_rc=$?
-    if [ "$nemotron_set_rc" -ne 0 ]; then
-        if printf '%s' "$nemotron_set_out" | grep -qi "unknown\|unsupported\|rebuild with"; then
-            warn "in-process Nemotron config surface unavailable on this installed binary"
-        else
-            bad "config set stt_provider nemotron failed"
-            info "$nemotron_set_out"
-        fi
-    else
-        nemotron_set_rc=0
-        nemotron_set_out="$(wd config set stt_base_url inproc://nemotron 2>&1)" || nemotron_set_rc=$?
-        if [ "$nemotron_set_rc" -ne 0 ]; then
-            bad "config set inproc://nemotron failed"
-            info "$nemotron_set_out"
-        else
-            nemotron_set_rc=0
-            nemotron_set_out="$(wd config set stt_model nvidia/nemotron-3.5-asr-streaming-0.6b 2>&1)" || nemotron_set_rc=$?
-            if [ "$nemotron_set_rc" -ne 0 ]; then
-                bad "config set Nemotron model failed"
-                info "$nemotron_set_out"
-            else
-                nemotron_set_rc=0
-                nemotron_set_out="$(wd config set stt_backend openai 2>&1)" || nemotron_set_rc=$?
-                if [ "$nemotron_set_rc" -eq 0 ]; then
-                    ok "in-process Nemotron provider/model config roundtrip"
-                else
-                    bad "config set stt_backend openai failed"
-                    info "$nemotron_set_out"
-                fi
-            fi
-        fi
-    fi
-
     # Unknown-key error path: must exit non-zero with a message that lists
     # at least one valid key so the user has something to grep against.
     if bad_out="$(wd config get definitely-not-a-key 2>&1)"; then
@@ -771,64 +729,6 @@ fi
 warn "Simple mode's tab/field hiding is GUI rendering, not checked headlessly -- verify manually: Settings -> Simple hides Quality/Dictionary/Profiles and shows only the essential fields on each remaining tab; the Post tab IS shown in Simple with exactly its Post processor + Post mode rows (plus the Post API key block once a cloud processor is picked) and no empty group box or dangling heading, and 'Reset page' there in Simple resets only those rows; with a Custom cloud provider the API URL row still shows in Simple (it has no other way to be set); the compact strip's Dictionary button still lands somewhere usable (Speech) when Dictionary is hidden"
 warn "sidebar content-driven width is GUI rendering, not checked headlessly -- verify manually: the sidebar now sizes itself to its own content instead of a fixed width, so at EVERY UI text scale (System -> Display -> UI text scale, 0.85 through 1.6) the full 'whisper-dictate' title and both full Simple/Advanced selector labels must be visible with no ellipsis and no clipping at a normal window width; only shrink the actual WINDOW itself to a genuinely narrow width to see the fallback -- the title should then end in an ellipsis inside the panel (never sliced mid-glyph at the panel edge) and the Simple/Advanced selector should stack into two full-width rows (or elide) rather than spill past the panel's right edge"
 warn "auto-start on launch is GUI-only, not checked headlessly -- verify manually: System -> Startup -> 'Start dictation on launch' ON (the toggle saves itself immediately, no Save needed; it is also visible in Simple mode), close the app, reopen it -- the runtime starts by itself right after the window appears and the log shows '[ui] auto-start: starting the runtime'; with the toggle OFF nothing starts. Then break the config (pick a cloud provider and clear its API key, or select a model you have not downloaded) and reopen: NOTHING starts, the log shows '[ui] auto-start skipped' with the reason, no error banner appears, and Start is still available and works. It must never retry -- one log line only."
-
-# --------------------------------------------------------------------------
-# SECTION: Nemotron profile/language guard
-#
-# The English-only profile must never be persisted with Auto (the service
-# rejects an omitted language for that deployment). The multilingual profile
-# keeps Auto valid. Use a scratch config so this check cannot alter the user's
-# real provider or credential settings.
-# --------------------------------------------------------------------------
-section "Nemotron English vs multilingual profile guard"
-if [ "$CMD_MODE" = "rust" ] && wd config --help >/dev/null 2>&1; then
-    nemotron_config="$(mktemp -t wd-nemotron-cfg.XXXXXX.json)"
-    rm -f "$nemotron_config"
-    old_voicepi_config="${VOICEPI_CONFIG:-}"
-    export VOICEPI_CONFIG="$nemotron_config"
-    profile_setup_ok=1
-    for pair in \
-        "stt_provider nemotron" \
-        "stt_model nvidia/nemotron-speech-streaming-en-0.6b" \
-        "stt_base_url grpc://localhost:50051"; do
-        key="${pair%% *}"
-        value="${pair#* }"
-        if ! wd config set "$key" "$value" >/dev/null 2>&1; then
-            profile_setup_ok=0
-            break
-        fi
-    done
-    if [ "$profile_setup_ok" -eq 1 ] && \
-       ! guard_out="$(wd config set stt_backend openai 2>&1)" && \
-       printf '%s' "$guard_out" | grep -q "requires Language=English"; then
-        ok "English Nemotron profile rejects Auto language with an actionable error"
-    else
-        bad "English Nemotron profile did not reject Auto language"
-        info "$(printf '%s\n' "${guard_out:-setup failed}" | head -n 2)"
-    fi
-    if wd config set lang en >/dev/null 2>&1 && \
-       wd config set stt_backend openai >/dev/null 2>&1 && \
-       [ "$(wd config get stt_model 2>/dev/null)" = "nvidia/nemotron-speech-streaming-en-0.6b" ]; then
-        ok "English Nemotron profile persists with explicit English"
-    else
-        bad "English Nemotron profile could not persist explicit English"
-    fi
-    if wd config set stt_model nvidia/nemotron-3.5-asr-streaming-0.6b >/dev/null 2>&1 && \
-       wd config set lang "" >/dev/null 2>&1 && \
-       [ "$(wd config get lang 2>/dev/null)" = "" ]; then
-        ok "Multilingual Nemotron profile keeps Auto language valid"
-    else
-        bad "Multilingual Nemotron profile did not accept Auto language"
-    fi
-    rm -f "$nemotron_config"
-    if [ -n "$old_voicepi_config" ]; then
-        export VOICEPI_CONFIG="$old_voicepi_config"
-    else
-        unset VOICEPI_CONFIG
-    fi
-else
-    warn "Nemotron profile guard requires the native config CLI"
-fi
 
 # --------------------------------------------------------------------------
 # SECTION: dictionary prompt (build initial-prompt from user dictionary)

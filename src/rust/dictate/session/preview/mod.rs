@@ -37,11 +37,9 @@
 //!
 //! # Eligibility
 //!
-//! Only the LOCAL Whisper backend is preview-eligible. The cloud
-//! (`stt_backend=openai`) backend is excluded
-//! -- previews there would spam a paid API. The gate is enforced by NOT
-//! wiring a [`PreviewEngine`] into the session on the cloud path (see
-//! [`crate::runtime::rust_session_real_backends::make_real_session_with_activity_and_settings`]).
+//! Only local Whisper uses [`PreviewEngine`]. Live cloud transcription
+//! routes deltas from the same stream to a [`PreviewSink`] instead of
+//! making extra paid requests. Batch cloud transcription has no previews.
 //!
 //! # Thread model
 //!

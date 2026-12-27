@@ -55,13 +55,14 @@ fn paths_filter_block<'a>(workflow: &'a str, filter: &str) -> &'a str {
     &body[..next_filter]
 }
 
-fn tracked_files() -> Vec<String> {
+fn repository_files(options: &[&str]) -> Vec<String> {
     // Retry transient failures: the devcontainer bind mount intermittently
     // errors git reads under the full suite's concurrent process churn, and
     // the bare-assert panic hid git's own diagnosis.
     let output = with_git_retries(3, || {
         Command::new("git")
-            .args(["ls-files"])
+            .arg("ls-files")
+            .args(options)
             .current_dir(repo_root())
             .output()
             .and_then(|output| {
@@ -250,17 +251,28 @@ fn product_docs_describe_the_current_runtime_only() {
 /// `git ls-files` so the ignored build directories are never walked.
 #[test]
 fn native_production_code_has_no_python_process_launch_or_runtime_markers() {
-    let source = tracked_files()
-        .into_iter()
-        .filter(|path| {
-            path.starts_with("src/rust/")
-                && path.ends_with(".rs")
-                && !path.contains("/tests/")
-                && !path.ends_with("_tests.rs")
-        })
-        .map(|path| read_repo(&path))
-        .collect::<Vec<_>>()
-        .join("\n");
+    // Scan the actual working tree: include new modules and omit deleted index entries.
+    let source = repository_files(&[
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "src/rust",
+    ])
+    .into_iter()
+    .filter(|path| {
+        path.starts_with("src/rust/")
+            && path.ends_with(".rs")
+            && !path.contains("/tests/")
+            && !path.ends_with("_tests.rs")
+            && repo_root()
+                .join(path)
+                .try_exists()
+                .expect("check Rust source path")
+    })
+    .map(|path| read_repo(&path))
+    .collect::<Vec<_>>()
+    .join("\n");
 
     let python_launch = Regex::new(
         r#"(?s)Command::new\(\s*(?:(?:/\*.*?\*/)|(?://[^\r\n]*(?:\r?\n|$))|\s)*"python(?:3(?:\.\d+)?)?(?:\.exe)?"#,
@@ -1141,7 +1153,6 @@ fn shipping_feature_profiles_are_the_canonical_package_surface() {
         "rust-hotkeys",
         "audio-capture",
         "whisper-rs-local",
-        "nemotron-local",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -1971,7 +1982,7 @@ fn production_changes_have_a_test_or_explicit_small_scope() {
         r"^\+\s*pub(?:\s*\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|const|static)\s+([A-Za-z_][A-Za-z0-9_]*)",
     )
     .unwrap();
-    let tracked = tracked_files();
+    let tracked = repository_files(&[]);
     let mut current = None;
     let mut added = 0;
     let mut public = Vec::new();

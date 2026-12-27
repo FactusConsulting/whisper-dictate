@@ -49,79 +49,74 @@ fn explicit_values_outrank_ambient_without_mutating_the_process() {
 }
 
 #[test]
-fn provider_ownership_is_explicit_instead_of_inferred_from_typed_defaults() {
-    let mut snapshot = RuntimeSettingsSnapshot::from_pairs([]).unwrap();
-    assert_eq!(snapshot.stt_provider(), "openai");
-    assert!(!snapshot.has_explicit_stt_provider());
-
-    snapshot.set_stt_provider("nemotron");
-
-    assert_eq!(snapshot.stt_provider(), "nemotron");
-    assert!(snapshot.has_explicit_stt_provider());
-}
-
-#[test]
-fn selecting_nemotron_migrates_legacy_endpoint_in_owned_snapshot() {
-    let mut snapshot = RuntimeSettingsSnapshot::from_pairs([(
-        "VOICEPI_STT_BASE_URL".to_owned(),
-        "http://localhost:9000/v1".to_owned(),
-    )])
+fn explicit_provider_preserves_custom_model_names_through_live_changes() {
+    let mut snapshot = RuntimeSettingsSnapshot::from_pairs([
+        ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
+        ("VOICEPI_STT_MODEL".to_owned(), "whisper-1".to_owned()),
+    ])
     .unwrap();
-
-    snapshot.set_stt_provider("nemotron");
-
-    assert_eq!(snapshot.settings().stt_base_url, "grpc://localhost:50051");
     assert_eq!(
-        snapshot.value("VOICEPI_STT_BASE_URL"),
-        Some("grpc://localhost:50051")
+        snapshot.value("VOICEPI_STT_MODEL"),
+        Some(crate::cloud_api::OPENAI_MODEL)
     );
-    assert_eq!(snapshot.initial_stt_base_url(), "grpc://localhost:50051");
+    snapshot.set_stt_provider("custom");
+    snapshot.set("VOICEPI_LANG", "da").unwrap();
+    assert_eq!(snapshot.stt_provider(), "custom");
+    assert_eq!(snapshot.settings().stt_model, "whisper-1");
+    assert_eq!(snapshot.value("VOICEPI_STT_MODEL"), Some("whisper-1"));
 }
 
 #[test]
-fn selecting_in_process_nemotron_preserves_cuda_device_override() {
-    let mut snapshot = RuntimeSettingsSnapshot::from_pairs([
-        ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
-        (
-            "VOICEPI_STT_BASE_URL".to_owned(),
-            "inproc://nemotron".to_owned(),
-        ),
-        (
-            "VOICEPI_STT_MODEL".to_owned(),
-            "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        ),
-        ("VOICEPI_DEVICE".to_owned(), "cuda".to_owned()),
-    ])
+fn config_snapshot_canonicalizes_the_effective_route_and_suppresses_cleared_values() {
+    let raw = serde_json::json!({
+        "stt_backend": " OPENAI ",
+        "stt_base_url": "https://api.openai.com/v1",
+        "stt_model": "whisper-1",
+        "lang": null,
+        "post_processor": "none"
+    });
+    let runtime = RuntimeSettingsSnapshot::from_config(
+        &raw,
+        [(STT_API_KEY_ENV.to_owned(), "explicit".to_owned())],
+    )
     .unwrap();
-
-    snapshot.set_stt_provider("nemotron");
-    assert_eq!(snapshot.settings().device, "cuda");
-
-    snapshot.set("VOICEPI_DEVICE", "cuda").unwrap();
-    assert_eq!(snapshot.settings().device, "cuda");
+    assert_eq!(runtime.value("VOICEPI_LANG"), Some(""));
+    assert_eq!(runtime.value("VOICEPI_STT_BACKEND"), Some("openai"));
+    assert_eq!(
+        runtime.value("VOICEPI_STT_MODEL"),
+        Some(crate::cloud_api::OPENAI_MODEL)
+    );
+    assert_eq!(runtime.settings().stt_model, crate::cloud_api::OPENAI_MODEL);
+    assert_eq!(runtime.value(STT_API_KEY_ENV), Some("explicit"));
 }
 
 #[test]
-fn providerless_in_process_nemotron_uses_inferred_provider_for_device_override() {
-    let mut snapshot = RuntimeSettingsSnapshot::from_pairs([
-        ("VOICEPI_STT_BACKEND".to_owned(), "openai".to_owned()),
-        (
-            "VOICEPI_STT_BASE_URL".to_owned(),
-            "inproc://nemotron".to_owned(),
-        ),
-        (
-            "VOICEPI_STT_MODEL".to_owned(),
-            "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        ),
-    ])
-    .unwrap();
-    assert!(!snapshot.has_explicit_stt_provider());
-    assert_eq!(snapshot.settings().stt_provider, "nemotron");
+fn only_a_saved_retired_backend_is_migrated() {
+    let mut raw = serde_json::json!({
+        "stt_backend": "parakeet",
+        "lang": null,
+        "post_processor": "none"
+    });
+    let saved = RuntimeSettingsSnapshot::from_config(&raw, []).unwrap();
+    assert_eq!(saved.value("VOICEPI_STT_BACKEND"), Some("whisper"));
+    raw["stt_backend"] = "whisper".into();
+    let err = RuntimeSettingsSnapshot::from_config(
+        &raw,
+        [("VOICEPI_STT_BACKEND".to_owned(), "parakeet".to_owned())],
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("VOICEPI_STT_BACKEND"));
+}
 
-    snapshot.set("VOICEPI_DEVICE", "cuda").unwrap();
-
-    assert_eq!(snapshot.settings().stt_provider, "nemotron");
-    assert_eq!(snapshot.settings().device, "cuda");
+#[test]
+fn rejects_an_unknown_saved_provider_even_with_an_official_endpoint() {
+    let raw = serde_json::json!({
+        "stt_backend": "openai",
+        "stt_provider": "retired",
+        "stt_base_url": "https://api.openai.com/v1"
+    });
+    let err = RuntimeSettingsSnapshot::from_config(&raw, []).unwrap_err();
+    assert!(err.to_string().contains("stt_provider"));
 }
 
 #[test]
@@ -208,21 +203,4 @@ fn value_names_and_count_include_credentials_without_values() {
     let debug = format!("{snapshot:?}");
     assert!(debug.contains(GROQ_API_KEY_ENV));
     assert!(!debug.contains("groq-secret"));
-}
-
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-#[test]
-fn owned_pairs_round_trip_credentials_for_in_process_resolution() {
-    let snapshot = RuntimeSettingsSnapshot::from_pairs([
-        ("VOICEPI_LANG".to_owned(), "da".to_owned()),
-        (OPENAI_API_KEY_ENV.to_owned(), "openai-secret".to_owned()),
-    ])
-    .unwrap();
-
-    let pairs = snapshot
-        .pairs_owned()
-        .into_iter()
-        .collect::<BTreeMap<_, _>>();
-    assert_eq!(pairs["VOICEPI_LANG"], "da");
-    assert_eq!(pairs[OPENAI_API_KEY_ENV], "openai-secret");
 }

@@ -6,7 +6,6 @@ fn check_whisper(
 ) -> LocalGpuCheck {
     target.check_with(
         probe,
-        |_, _| panic!("not a Nemotron target"),
         |_| panic!("not a Hviske target"),
         |_| panic!("not a Hviske target"),
     )
@@ -92,49 +91,12 @@ fn whisper_plan_excludes_small_adapters_and_does_not_pool_free_memory() {
     );
 }
 
-#[test]
-fn nemotron_plan_distinguishes_an_invalid_request_from_no_eligible_adapter() {
-    let target = LocalGpuTarget::Nemotron {
-        model: "custom.gguf".to_owned(),
-        device: "cuda".to_owned(),
-    };
-    assert_eq!(
-        target.check_with(
-            || panic!("not a Whisper target"),
-            |model, device| {
-                assert_eq!((model, device), ("custom.gguf", "cuda"));
-                Some((2048, None))
-            },
-            |_| panic!("not a Hviske target"),
-            |_| panic!("not a Hviske target"),
-        ),
-        LocalGpuCheck::Capacity {
-            required_mib: 2048,
-            free_mib: None,
-        }
-    );
-    // Device parsing fails before any GPU work, also in a Nemotron-enabled build.
-    assert_eq!(
-        LocalGpuTarget::Nemotron {
-            model: "custom.gguf".to_owned(),
-            device: "cpu".to_owned(),
-        }
-        .check(),
-        LocalGpuCheck::Unavailable
-    );
-}
-
 fn check_hviske(
     model: LocalModel,
     ready: impl FnOnce(LocalModel) -> bool,
     free: impl FnOnce(u32) -> Option<u32>,
 ) -> LocalGpuCheck {
-    LocalGpuTarget::Hviske(model).check_with(
-        || panic!("not a Whisper target"),
-        |_, _| panic!("not a Nemotron target"),
-        ready,
-        free,
-    )
+    LocalGpuTarget::Hviske(model).check_with(|| panic!("not a Whisper target"), ready, free)
 }
 
 #[test]

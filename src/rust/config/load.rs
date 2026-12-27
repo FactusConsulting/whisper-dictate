@@ -26,7 +26,7 @@ impl AppSettings {
         let defaults = Self::default();
         let mut settings = defaults.clone();
         if let Some(object) = value.as_object() {
-            settings.apply_stt(object, &defaults);
+            settings.apply_stt(object, &defaults, super::checked_stt_provider(&value)?);
             settings.apply_audio(object, &defaults);
             settings.apply_dictionary(object, &defaults);
             settings.apply_output(object, &defaults);
@@ -45,7 +45,7 @@ impl AppSettings {
     }
 
     /// Speech-to-text engine, provider, model and connection settings.
-    fn apply_stt(&mut self, object: &Map<String, Value>, defaults: &Self) {
+    fn apply_stt(&mut self, object: &Map<String, Value>, defaults: &Self, provider: Option<&str>) {
         self.key = string_value(object, "key", &defaults.key);
         self.copy_last_hotkey =
             string_value(object, "copy_last_hotkey", &defaults.copy_last_hotkey);
@@ -56,61 +56,39 @@ impl AppSettings {
         self.raw_mode_hotkey = string_value(object, "raw_mode_hotkey", &defaults.raw_mode_hotkey);
         self.clean_mode_hotkey =
             string_value(object, "clean_mode_hotkey", &defaults.clean_mode_hotkey);
+        self.read_selection_hotkey = string_value(
+            object,
+            "read_selection_hotkey",
+            &defaults.read_selection_hotkey,
+        );
+        self.tts_voice = string_value(object, "tts_voice", &defaults.tts_voice);
         self.model = string_value(object, "model", &defaults.model);
-        self.stt_backend = string_value(object, "stt_backend", &defaults.stt_backend);
-        self.stt_provider = string_value(object, "stt_provider", "");
+        self.stt_backend = string_value(object, "stt_backend", &defaults.stt_backend)
+            .trim()
+            .to_ascii_lowercase();
         self.stt_model = string_value(object, "stt_model", "");
         self.stt_base_url = string_value(object, "stt_base_url", &defaults.stt_base_url);
-        if self.stt_provider.trim().is_empty() {
-            self.stt_provider = if self
-                .stt_base_url
-                .to_ascii_lowercase()
-                .contains("api.groq.com")
-            {
-                "groq".to_owned()
-            } else if crate::cloud_api::is_nemotron_in_process_endpoint(&self.stt_base_url)
-                || crate::cloud_api::is_hosted_nemotron_endpoint(&self.stt_base_url)
-                || (crate::cloud_api::is_nemotron_grpc_endpoint("nemotron", &self.stt_base_url)
-                    && crate::cloud_api::has_explicit_grpc_transport(&self.stt_base_url))
-            {
-                "nemotron".to_owned()
-            } else {
-                defaults.stt_provider.clone()
-            };
-        }
-        if crate::cloud_api::is_nemotron_provider(&self.stt_provider) {
-            // Older releases seeded the NIM HTTP/WebSocket port (9000), but
-            // the native client speaks Riva gRPC. Migrate that value while
-            // loading so an existing install becomes usable before the user
-            // opens and saves the Speech settings.
-            self.stt_base_url = crate::cloud_api::migrate_nemotron_endpoint(
-                &self.stt_base_url,
-                &defaults.stt_base_url,
-            );
-        }
+        self.stt_provider = provider
+            .unwrap_or_else(|| {
+                if crate::cloud_api::is_openai_endpoint(&self.stt_base_url) {
+                    "openai"
+                } else if crate::cloud_api::provider_host_public(&self.stt_base_url)
+                    .is_some_and(|host| host == "api.groq.com")
+                {
+                    "groq"
+                } else {
+                    "custom"
+                }
+            })
+            .to_owned();
+        self.normalize_openai_stt_model();
+        self.stt_keywords = bool_value(object, "stt_keywords", defaults.stt_keywords);
         self.stt_timeout_ms = string_value(object, "stt_timeout_ms", &defaults.stt_timeout_ms);
-        self.device = string_value(object, "device", &defaults.device);
-        // Canonicalise the on-disk device value
-        // (trim + lower-case ASCII) so a hand-edited `config.json` with
-        // `"  CUDA  "` — a legacy spelling from faster-whisper — resolves to
-        // the actual native backend name `"vulkan"` in memory. The
-        // corresponding `apply_to_object` writer then persists the
-        // canonical form on the next save, so the file self-heals without
-        // silently coercing a value supplied through the CLI.
-        //
-        // Empty is preserved so a bare `"device"` key falls back to the
-        // schema default (`auto`) via `string_value`'s fallback path.
-        if !self.device.is_empty() {
-            let provider_for_device = if self.stt_backend.eq_ignore_ascii_case("openai") {
-                self.stt_provider.as_str()
-            } else {
-                ""
-            };
-            self.device = crate::whisper::device_options::canonicalize_device_value_for_provider(
-                &self.device,
-                provider_for_device,
-            );
-        }
+        self.device = crate::whisper::device_options::canonicalize_device_value(&string_value(
+            object,
+            "device",
+            &defaults.device,
+        ));
         self.audio_device = string_value(object, "audio_device", "");
         self.lang = string_value(object, "lang", "");
         self.xkb_layout = string_value(object, "xkb_layout", "");
@@ -127,6 +105,28 @@ impl AppSettings {
         self.release_tail_ms = string_value(object, "release_tail_ms", &defaults.release_tail_ms);
         self.preview_seconds = string_value(object, "preview_seconds", &defaults.preview_seconds);
         self.max_record_s = string_value(object, "max_record_s", &defaults.max_record_s);
+    }
+
+    pub(crate) fn uses_official_openai_stt(&self) -> bool {
+        self.stt_backend == "openai"
+            && self.stt_provider == "openai"
+            && crate::cloud_api::is_openai_endpoint(&self.stt_base_url)
+    }
+
+    /// A compatible server may still accept these names as its own model IDs.
+    pub(crate) fn normalize_openai_stt_model(&mut self) {
+        if self.uses_official_openai_stt()
+            && matches!(
+                self.stt_model.trim(),
+                "" | "whisper-1"
+                    | "gpt-4o-transcribe"
+                    | "gpt-4o-mini-transcribe"
+                    | "gpt-4o-mini-transcribe-2025-03-20"
+                    | "gpt-4o-mini-transcribe-2025-12-15"
+            )
+        {
+            self.stt_model = crate::cloud_api::OPENAI_MODEL.to_owned();
+        }
     }
 
     /// Voice-activity-detection and audio level/ducking settings.
@@ -634,59 +634,36 @@ mod tests {
     }
 
     #[test]
-    fn settings_migrate_legacy_nemotron_http_url_to_local_riva_grpc() {
-        let value = serde_json::json!({
-            "stt_backend": "openai",
-            "stt_provider": "nemotron",
-            "stt_base_url": "http://localhost:9000/v1",
-            "stt_model": "nvidia/nemotron-3.5-asr-streaming-0.6b"
-        });
-
-        let settings = AppSettings::from_value(value).unwrap();
-
-        assert_eq!(settings.stt_base_url, "grpc://localhost:50051");
+    fn migrates_models_only_for_the_official_openai_route() {
+        for model in [
+            "",
+            "whisper-1",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe",
+        ] {
+            let mut raw = serde_json::json!({
+                "stt_backend": "openai",
+                "stt_model": model,
+                "stt_base_url": "https://api.openai.com/v1/"
+            });
+            let official = AppSettings::from_value(raw.clone()).unwrap();
+            assert_eq!(official.stt_model, crate::cloud_api::OPENAI_MODEL);
+            raw["stt_provider"] = "custom".into();
+            let custom = AppSettings::from_value(raw.clone()).unwrap();
+            assert_eq!(custom.stt_model, model);
+            raw["stt_provider"] = "openai".into();
+            raw["stt_base_url"] = "https://api.openai.com.example/v1".into();
+            let proxy = AppSettings::from_value(raw).unwrap();
+            assert_eq!(proxy.stt_model, model);
+        }
     }
 
     #[test]
-    fn settings_infer_nemotron_provider_from_hosted_grpc_url() {
-        let value = serde_json::json!({
-            "stt_backend": "openai",
-            "stt_base_url": "grpc.nvcf.nvidia.com:443",
-            "stt_model": "nvidia/nemotron-speech-streaming-en-0.6b",
-            "lang": "en"
-        });
-
-        let settings = AppSettings::from_value(value).unwrap();
-
-        assert_eq!(settings.stt_provider, "nemotron");
-        assert_eq!(settings.stt_base_url, "https://grpc.nvcf.nvidia.com:443");
-    }
-
-    #[test]
-    fn settings_infer_nemotron_provider_from_in_process_marker() {
-        let value = serde_json::json!({
-            "stt_backend": "openai",
-            "stt_base_url": "inproc://nemotron",
-            "stt_model": "C:/models/nemotron-3.5-asr-streaming-0.6b.q8_0.gguf"
-        });
-
-        let settings = AppSettings::from_value(value).unwrap();
-
-        assert_eq!(settings.stt_provider, "nemotron");
-        assert_eq!(settings.stt_base_url, "inproc://nemotron");
-    }
-
-    #[test]
-    fn settings_do_not_infer_nemotron_from_an_arbitrary_port_50051_url() {
-        let value = serde_json::json!({
-            "stt_backend": "openai",
-            "stt_base_url": "http://custom.example:50051/v1",
-            "stt_model": "custom-transcribe-model"
-        });
-
-        let settings = AppSettings::from_value(value).unwrap();
-
-        assert_eq!(settings.stt_provider, "openai");
-        assert_eq!(settings.stt_base_url, "http://custom.example:50051/v1");
+    fn rejects_unknown_and_malformed_providers_instead_of_defaulting_to_openai() {
+        for provider in [serde_json::json!("retired"), serde_json::json!(["openai"])] {
+            let raw = serde_json::json!({"stt_backend":"openai","stt_provider":provider});
+            let error = AppSettings::from_value(raw).unwrap_err();
+            assert!(error.to_string().contains("stt_provider"));
+        }
     }
 }

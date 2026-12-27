@@ -1,7 +1,13 @@
 //! Coverage for the session recording boundary.
 
+use std::cell::{Cell, RefCell};
+use std::sync::{Arc, Mutex};
+
 use super::tests_support::*;
-use super::{SessionConfig, SessionError, SessionState, UtteranceOutcome};
+use super::{
+    SessionConfig, SessionError, SessionState, TranscribeBackend, TranscribeError,
+    TranscribeResult, UtteranceOutcome,
+};
 
 #[test]
 fn push_frame_while_idle_is_dropped() {
@@ -126,4 +132,133 @@ fn start_emits_opening_then_recording_in_order() {
         &["opening".to_owned(), "recording".to_owned()],
         "expected opening → recording prefix, got {trace:?}"
     );
+}
+
+type PreviewCallback = Arc<dyn Fn(String) + Send + Sync>;
+
+#[derive(Default)]
+struct StreamingBackend {
+    callback: RefCell<Option<PreviewCallback>>,
+    samples: Cell<usize>,
+    discarded: Cell<usize>,
+    refuse: Cell<bool>,
+}
+
+impl TranscribeBackend for StreamingBackend {
+    fn start_live(&self, preview: PreviewCallback) -> Result<(), TranscribeError> {
+        if self.refuse.get() {
+            return Err(TranscribeError::Backend("missing key".into()));
+        }
+        self.samples.set(0);
+        self.callback.replace(Some(preview));
+        Ok(())
+    }
+
+    fn push_live(&self, pcm: &[f32]) {
+        self.samples.set(self.samples.get() + pcm.len());
+        self.callback.borrow().as_ref().unwrap()("draft".into());
+    }
+
+    fn cancel_live(&self) {
+        if self.callback.take().is_some() {
+            self.discarded.set(self.discarded.get() + 1);
+        }
+    }
+
+    fn transcribe(
+        &self,
+        pcm: &[f32],
+        _sample_rate: u32,
+    ) -> Result<TranscribeResult, TranscribeError> {
+        assert_eq!(self.samples.get(), pcm.len());
+        self.callback.take().unwrap()("late draft".into());
+        Ok(TranscribeResult {
+            text: "corrected".into(),
+            ..Default::default()
+        })
+    }
+}
+
+#[test]
+fn live_audio_obeys_recording_cap_and_only_final_text_is_injected() {
+    let (mut session, mut output, _guard) = session_with_config(
+        StreamingBackend::default(),
+        TestInject::new(),
+        SessionConfig {
+            max_record_seconds: Some(0.75),
+            ..Default::default()
+        },
+    );
+    let previews = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&previews);
+    session = session.with_live_preview_sink(Arc::new(move |e| sink.lock().unwrap().push(e)));
+
+    session.begin_recording(&mut output).unwrap();
+    // Native capture can forward frames before the microphone is announced.
+    session.push_frame(&vec![0.1; 8_000]);
+    session.announce_recording(&mut output).unwrap();
+    session.push_frame(&vec![0.2; 8_000]);
+    session.push_frame(&[0.3; 480]);
+    assert!(session.inject_backend().injected.borrow().is_empty());
+    session.stop_and_transcribe(&mut output).unwrap();
+    session.stop_and_transcribe(&mut output).unwrap();
+
+    let received = previews.lock().unwrap();
+    assert_eq!(received.len(), 2);
+    assert_eq!(received[1].text, "draft");
+    assert_eq!(received[1].recording_s, 0.75);
+    assert_eq!(*session.inject_backend().injected.borrow(), ["corrected"]);
+}
+
+#[test]
+fn cancelled_skipped_and_abandoned_streams_cannot_reach_the_next_press() {
+    let (session, mut output, _guard) = session(StreamingBackend::default(), TestInject::new());
+    let previews = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&previews);
+    let mut session =
+        session.with_live_preview_sink(Arc::new(move |e| sink.lock().unwrap().push(e.text)));
+    let first = session.start(&mut output).unwrap();
+    let stale = session
+        .transcribe_backend()
+        .callback
+        .borrow()
+        .clone()
+        .unwrap();
+    session.cancel(first, &mut output).unwrap();
+    session.start(&mut output).unwrap();
+    session.cancel(first, &mut output).unwrap();
+    stale("old press".into());
+    assert_eq!(session.transcribe_backend().discarded.get(), 1);
+    assert_eq!(
+        session.stop_and_transcribe(&mut output).unwrap(),
+        UtteranceOutcome::NoAudio
+    );
+    session.begin_recording(&mut output).unwrap();
+    session.abandon_recording(&mut output).unwrap();
+    session.start(&mut output).unwrap();
+    session.push_frame(&[0.1; 480]);
+    assert!(matches!(
+        session.stop_and_transcribe(&mut output).unwrap(),
+        UtteranceOutcome::Skipped { .. }
+    ));
+    assert_eq!(session.transcribe_backend().discarded.get(), 4);
+    assert_eq!(*previews.lock().unwrap(), ["draft"]);
+    assert!(session.inject_backend().injected.borrow().is_empty());
+}
+
+#[test]
+fn live_setup_failure_does_not_leave_the_microphone_session_recording() {
+    let (mut session, mut output, _guard) = session(StreamingBackend::default(), TestInject::new());
+    session.transcribe_backend().refuse.set(true);
+    assert!(matches!(
+        session.start(&mut output),
+        Err(SessionError::LiveTranscription(_))
+    ));
+    assert_eq!(session.state(), SessionState::Idle);
+    assert_eq!(state_trace(&output), ["opening", "ready"]);
+    session.transcribe_backend().refuse.set(false);
+    session.start(&mut output).unwrap();
+    session.push_frame(&one_second_pcm());
+    session.stop_and_transcribe(&mut output).unwrap();
+    assert_eq!(*session.inject_backend().injected.borrow(), ["corrected"]);
 }

@@ -27,43 +27,22 @@
 //! isolates the heavy whisper.cpp / enigo deps behind a single cfg gate
 //! so a default build does not even parse the real backend types.
 //!
-//! # Deferred to follow-up work
-//!
-//! The backends today wire `transcribe -> inject` directly. The full
-//! flow also runs `postprocess::run::run()` ->
-//! `formatting::apply_format_commands` -> per-utterance health-line
-//! bookkeeping between transcription and injection. That chaining is
-//! tracked in `wave5-pr5-postprocess`.
-
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use crate::dictate::backends::cloud_transcribe::{
-    cloud_backend_local_only_checked_with_provider, STT_BACKEND_CLOUD, STT_MODEL_ENV,
-};
-use crate::dictate::backends::whisper_local::WhisperBackendConfig;
-#[cfg(feature = "nemotron-local")]
-use crate::dictate::backends::NemotronLocalTranscribeBackend;
+use crate::dictate::backends::cloud_transcribe::{STT_BACKEND_CLOUD, STT_MODEL_ENV};
 use crate::dictate::backends::WhisperLocalTranscribeBackend;
 use crate::dictate::{
-    CloudTranscribeConfig, DictateSession, PreviewBackend, PreviewEngine, PreviewEngineConfig,
+    DictateSession, PreviewBackend, PreviewEngine, PreviewEngineConfig,
     ProductionTranscribeBackend, SessionConfig,
 };
 use crate::runtime::{RepaintNotifier, RuntimeEvent};
+use crate::speech_backend::{build, Usage};
 
 use super::rust_session_preview::runtime_channel_preview_sink;
-use crate::whisper::{resolve_model, IdleUnloadingModel};
 
 use super::rust_session_inject::ProductionInjectBackend;
 use super::settings_snapshot::RuntimeSettingsSnapshot;
-
-/// Env var that supplies the spoken-language hint for the local
-/// Whisper backend (`settings_schema.json`'s `lang` key).
-pub(crate) const LANG_ENV: &str = "VOICEPI_LANG";
-
-/// Env var that supplies the initial-prompt vocabulary hint for the
-/// local Whisper backend (`settings_schema.json`'s `initial_prompt` key).
-pub(crate) const INITIAL_PROMPT_ENV: &str = "VOICEPI_INITIAL_PROMPT";
 
 /// Env var that selects the spoken formatting-command set applied to
 /// the final transcript before injection (`off` / `en` / `da`
@@ -83,10 +62,7 @@ pub(crate) const COMMAND_HOOK_ENV: &str = "VOICEPI_COMMAND_HOOK";
 pub(crate) const COMMAND_HOOK_TIMEOUT_ENV: &str = "VOICEPI_COMMAND_HOOK_TIMEOUT_MS";
 
 /// Env var that controls the live partial-transcription preview interval
-/// (`preview_seconds`). `0` disables the preview entirely. Mirrors
-/// `settings_schema.json`'s `preview_seconds` key. Only meaningful on
-/// the LOCAL Whisper backend -- the cloud backend never wires a preview
-/// regardless (cloud STT is metered).
+/// (`preview_seconds`). Zero also hides OpenAI Live deltas, without stopping streaming.
 pub(crate) const PREVIEW_SECONDS_ENV: &str = "VOICEPI_PREVIEW_SECONDS";
 
 /// The real production session type the in-process runtime drives when
@@ -117,29 +93,6 @@ pub(crate) struct RealSessionDeps {
     pub(crate) recording_capture: Option<super::recording_capture::RecordingCaptureHandle>,
 }
 
-/// Read [`WhisperBackendConfig`] from the same `VOICEPI_LANG` +
-/// `VOICEPI_INITIAL_PROMPT` env vars. Empty / unset
-/// values are normalised to `None` so the backend's own per-call
-/// empty-string -> auto-detect collapse (see
-/// [`WhisperBackendConfig`] docs) does not even see a literal empty
-/// string. Pure helper so the parse is unit-testable.
-#[cfg(test)]
-pub(crate) fn whisper_backend_config_from_env() -> WhisperBackendConfig {
-    whisper_backend_config_with(|name| std::env::var(name).ok())
-}
-
-fn whisper_backend_config_with(lookup: impl Fn(&str) -> Option<String>) -> WhisperBackendConfig {
-    let get = |name: &str| {
-        lookup(name)
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
-    };
-    WhisperBackendConfig {
-        language: get(LANG_ENV),
-        initial_prompt: get(INITIAL_PROMPT_ENV),
-    }
-}
-
 /// Build a [`SessionConfig`] that honors the live
 /// `VOICEPI_MIN_RECORD_SECONDS` setting.
 ///
@@ -156,27 +109,6 @@ pub(crate) fn session_config_from_env() -> SessionConfig {
 }
 
 fn session_config_with(lookup: impl Fn(&str) -> Option<String>) -> SessionConfig {
-    // Resolve stt_backend + model TOGETHER via the same selection
-    // `make_real_session_with_activity_and_settings` uses. Previously both fields were read from
-    // `VOICEPI_STT_BACKEND` / `VOICEPI_MODEL` verbatim, which produced
-    // two schema-level lies in history/metrics rows:
-    //
-    // * When `VOICEPI_STT_BACKEND=openai`, the row's `model` field was
-    //   populated from the local-only `VOICEPI_MODEL` env var, so a
-    //   cloud request looked like it had used `large-v3-turbo` when it
-    // actually used `gpt-4o-transcribe` (
-    //   rust_session_real_backends.rs:221
-    //   "Label cloud events with the cloud model").
-    // * A noncanonical `VOICEPI_STT_BACKEND=OPENAI` or stale
-    //   `parakeet` / `faster-whisper` value flowed straight to disk
-    //   even though `cloud_backend_requested_from_env` normalises to
-    // `openai` / local Whisper (
-    //   rust_session_real_backends.rs:220
-    //   "Canonicalize the backend label from the selected backend").
-    //
-    // Deriving both labels from the same `cloud_backend_requested_from_env`
-    // gate that selects the backend keeps the schema row honest and
-    // guarantees writer/reader agreement across the migration.
     let cloud = lookup(crate::dictate::backends::cloud_transcribe::STT_BACKEND_ENV)
         .is_some_and(|value| value.trim().eq_ignore_ascii_case(STT_BACKEND_CLOUD));
     let (stt_backend, model) = if cloud {
@@ -260,11 +192,6 @@ fn startup_provenance_for(
             crate::whisper::accel::global().resolved().as_str(),
         ),
         ProductionTranscribeBackend::Cloud(cloud) => (cloud.stt_impl(), cloud.startup_accel()),
-        #[cfg(feature = "nemotron-local")]
-        ProductionTranscribeBackend::NemotronLocal(_) => (
-            crate::dictate::provenance::STT_IMPL_NEMOTRON_LOCAL,
-            crate::whisper::Accel::Unknown.as_str(),
-        ),
     }
 }
 
@@ -362,324 +289,138 @@ pub(crate) fn make_real_session_with_activity_and_settings(
     runtime: &RuntimeSettingsSnapshot,
     config_path: Option<&std::path::Path>,
 ) -> Result<RealSessionDeps, String> {
-    // `AppSettings` fills a missing provider with `openai`.  That typed
-    // default must not override the Nemotron model/base URL supplied through
-    // environment variables, so only use a provider when the config or the
-    // caller explicitly owns it.  The latter is how the GUI carries its
-    // selected provider in the in-process snapshot.
-    let stt_provider = config_path
-        .and_then(|path| crate::config::load_raw_config_from_path(path).ok())
-        .and_then(|raw| crate::config::explicit_stt_provider_from_raw(&raw))
-        .or_else(|| {
-            runtime
-                .has_explicit_stt_provider()
-                .then(|| runtime.stt_provider().to_owned())
-        })
-        .or_else(|| {
-            crate::cloud_api::is_nemotron_provider(&runtime.settings().stt_provider)
-                .then(|| runtime.settings().stt_provider.clone())
-        })
-        .unwrap_or_default();
-    {
-        let settings = runtime.settings();
-        let lookup = |name: &str| runtime.value(name).map(str::to_owned);
-        crate::diag::configure_level(&settings.log_level);
-        let dictionary_settings =
-            crate::dictionary::RuntimeDictionarySettings::from_app_settings(settings);
-        let transcription_guards =
-            crate::dictate::backends::hallucination::TranscriptionGuards::from_lookup(lookup);
-        // Transcribe seam: `openai` selects the cloud
-        // `/audio/transcriptions` endpoint (openai OR Groq, by base URL) and
-        // needs NO local model -- `ProductionTranscribeBackend::select`
-        // runs the local thunk (and thus `resolve_model`)
-        // ONLY on the local path, which is the whole point of cloud STT
-        // (a user with no GGML model installed can still dictate). Any
-        // other `VOICEPI_STT_BACKEND` value (incl. unset) keeps local
-        // Whisper, the default. The selection logic is unit-tested in
-        // `production_transcribe_tests.rs` (stock build).
-        //
-        // The cloud thunk enforces the local-only privacy lock FIRST
-        // (`cloud_backend_local_only_checked`): under `VOICEPI_LOCAL_ONLY`
-        // a non-loopback remote endpoint is refused so mic audio never
-        // leaves the machine. On refusal the `Err` bubbles out of this
-        // constructor and the runtime refuses to start (never silently
-        // POSTing audio remotely).
-        // Dictionary support, both
-        // halves LIVE-reloaded per utterance: the term-based prompt biasing is
-        // re-folded into the STT prompt by the backend (`with_reloading_prompt`)
-        // and the replacement table is re-read by the session
-        // (`with_reloading_dictionary`, below). `ConfigFirst` because in the
-        // live worker a Settings save (config.json, no restart) is the source of
-        // truth and the startup env is a stale mirror. Each backend keeps its
-        // config's prompt field as the raw base (`VOICEPI_INITIAL_PROMPT`); the
-        // reloading prompt folds the current dictionary terms into it each call.
-        let nemotron_in_process = settings
-            .stt_backend
-            .trim()
-            .eq_ignore_ascii_case(STT_BACKEND_CLOUD)
-            && crate::cloud_api::hviske_local::LocalModel::from_alias(&settings.stt_model)
-                .is_none()
-            && crate::cloud_api::is_nemotron_provider(&stt_provider)
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&settings.stt_base_url);
-        let transcribe = if nemotron_in_process {
-            #[cfg(feature = "nemotron-local")]
-            {
-                let local_config = crate::dictate::backends::nemotron_local::config_from_settings(
-                    &settings.stt_model,
-                    &settings.device,
-                    (!settings.lang.trim().is_empty()).then(|| settings.lang.clone()),
-                    (!settings.initial_prompt.trim().is_empty())
-                        .then(|| settings.initial_prompt.clone()),
-                    std::env::var("VOICEPI_NEMOTRON_LIBRARY").ok().as_deref(),
-                    settings.local_only,
-                    Arc::clone(&runtime_active),
-                )
-                .map_err(|error| format!("Nemotron in-process configuration: {error:#}"))?;
-                crate::dictate::backends::nemotron_local::check_gpu_capacity(&local_config)
-                    .map_err(|error| format!("Nemotron GPU capacity: {error:#}"))?;
-                let idle = runtime
-                    .value(crate::whisper::IDLE_UNLOAD_ENV)
-                    .map(crate::whisper::idle::parse_idle_timeout_str)
-                    .transpose()
-                    .map_err(|error| format!("idle timeout: {error:#}"))?
-                    .flatten();
-                Ok(ProductionTranscribeBackend::NemotronLocal(Box::new(
-                    NemotronLocalTranscribeBackend::new(local_config, idle)
-                        .with_reloading_prompt_settings(dictionary_settings.clone())
-                        .with_transcription_guards(transcription_guards),
-                )))
-            }
-            #[cfg(not(feature = "nemotron-local"))]
-            {
-                Err(
-                    "in-process Nemotron support is not compiled; rebuild with --features shipping"
-                        .to_owned(),
-                )
-            }
-        } else {
-            ProductionTranscribeBackend::select(
-                settings
-                    .stt_backend
-                    .trim()
-                    .eq_ignore_ascii_case(STT_BACKEND_CLOUD),
-                || {
-                    let config =
-                        CloudTranscribeConfig::from_env_with_provider(lookup, &stt_provider);
-                    cloud_backend_local_only_checked_with_provider(
-                        settings.local_only,
+    let settings = runtime.settings();
+    let lookup = |name: &str| runtime.value(name).map(str::to_owned);
+    crate::diag::configure_level(&settings.log_level);
+    let dictionary_settings =
+        crate::dictionary::RuntimeDictionarySettings::from_app_settings(settings);
+    let built = build(
+        runtime,
+        Usage::PushToTalk {
+            dictionary: &dictionary_settings,
+            active: &runtime_active,
+        },
+    )
+    .map_err(|error| format!("{error:#}"))?;
+    let transcribe = built.backend;
+    let live_preview = matches!(&transcribe, ProductionTranscribeBackend::Cloud(api) if api.is_live())
+        && preview_seconds_with(&lookup) > 0.0;
+
+    // Inject backend reads VOICEPI_INJECT_MODE itself; the Print
+    // variant short-circuits all OS calls. The Enigo variant
+    // delegates to `EnigoInjectBackend::inject` which now owns
+    // the modifier-release pre-step (inject.rs:110).
+    let inject = ProductionInjectBackend::from_settings_with_activity(
+        &settings.inject_mode,
+        (!settings.xkb_layout.trim().is_empty()).then_some(settings.xkb_layout.as_str()),
+        Arc::clone(&runtime_active),
+    )
+    .map_err(|err| format!("inject backend: {err}"))?;
+
+    // Only Whisper re-decodes a sliding window. Live OpenAI emits deltas directly.
+    let preview_engine = match &transcribe {
+        ProductionTranscribeBackend::Local(local) => {
+            PreviewEngineConfig::from_seconds(preview_seconds_with(&lookup), crate::dictate::SR)
+                .map(|config| {
+                    let backend: Arc<dyn PreviewBackend> = Arc::new(local.share_for_preview());
+                    PreviewEngine::spawn(
+                        backend,
                         config,
-                        &stt_provider,
+                        runtime_channel_preview_sink(tx.clone(), repaint_notifier.clone()),
                     )
-                    .map(|backend| {
-                        backend
-                            .with_reloading_prompt_settings(dictionary_settings.clone())
-                            .with_transcription_guards(transcription_guards)
-                    })
-                },
-                || -> Result<WhisperLocalTranscribeBackend, String> {
-                    let selection = resolve_model(
-                        runtime.value(crate::whisper::MODEL_PATH_ENV),
-                        Some(&settings.model),
-                    )
-                    .map_err(|e| format!("model path: {e:#}"))?;
-                    let idle = runtime
-                        .value(crate::whisper::IDLE_UNLOAD_ENV)
-                        .map(crate::whisper::idle::parse_idle_timeout_str)
-                        .transpose()
-                        .map_err(|e| format!("idle timeout: {e:#}"))?
-                        .flatten();
-                    let gpu_policy = crate::whisper::gpu::parse_gpu_policy(
-                        runtime.value(crate::whisper::GPU_ENV),
-                        Some(&settings.device),
-                    )
-                    .map_err(|e| format!("GPU policy: {e:#}"))?;
-                    crate::whisper::LocalWhisper::check_gpu_capacity(&selection, gpu_policy)
-                        .map_err(|e| format!("Whisper GPU capacity: {e:#}"))?;
-                    crate::whisper::accel::global().begin_model_load(crate::whisper::Accel::Vulkan);
-                    let no_timestamps =
-                        crate::privacy::truthy(runtime.value(crate::whisper::NO_TIMESTAMPS_ENV));
-                    let model = IdleUnloadingModel::for_local_whisper_with_policy(
-                        selection,
-                        idle,
-                        gpu_policy,
-                        no_timestamps,
-                    );
-                    let config = whisper_backend_config_with(lookup);
-                    Ok(WhisperLocalTranscribeBackend::new(model, config)
-                        .with_reloading_prompt_settings(dictionary_settings.clone())
-                        .with_transcription_guards(transcription_guards))
-                },
-            )
-        }?;
-
-        // Inject backend reads VOICEPI_INJECT_MODE itself; the Print
-        // variant short-circuits all OS calls. The Enigo variant
-        // delegates to `EnigoInjectBackend::inject` which now owns
-        // the modifier-release pre-step (inject.rs:110).
-        let inject = ProductionInjectBackend::from_settings_with_activity(
-            &settings.inject_mode,
-            (!settings.xkb_layout.trim().is_empty()).then_some(settings.xkb_layout.as_str()),
-            Arc::clone(&runtime_active),
-        )
-        .map_err(|err| format!("inject backend: {err}"))?;
-
-        // Live partial-transcription preview: only wired on the LOCAL
-        // Whisper backend (the cloud arm never wires one),
-        // and only when the operator has not disabled it via
-        // `VOICEPI_PREVIEW_SECONDS=0`. The preview shares this backend's
-        // resident model instance through `share_for_preview()` so no
-        // second copy of the GGML weights loads into RAM; the wrapper's
-        // internal `Mutex<Option<M>>` serialises preview / final passes
-        // serialise preview / final passes. The cloud arm always
-        // yields `None` -- previews there would spam a paid API.
-        //
-        // See
-        // `crate::dictate::session::preview` for the cadence, fresh-audio
-        // gate, sliding-window cap, and stop-suppression contract.
-        let preview_engine = match &transcribe {
-            ProductionTranscribeBackend::Local(local) => {
-                PreviewEngineConfig::from_seconds(preview_seconds_with(&lookup), crate::dictate::SR)
-                    .map(|config| {
-                        let backend: Arc<dyn PreviewBackend> = Arc::new(local.share_for_preview());
-                        // Route preview events through the in-process runtime
-                        // channel (rust_session_real_backends.rs:372).
-                        // The pre-fix wiring passed `stderr_preview_sink()`,
-                        // which writes preview events to the process's stderr;
-                        // the in-process engine's UI only reads events from
-                        // the `RuntimeEvent` channel, so the previews never
-                        // surfaced. `runtime_channel_preview_sink` publishes
-                        // each preview as a `RuntimeEvent::Worker` whose
-                        // payload is byte-equivalent to the parsed shape the
-                        // subprocess path produces, keeping the UI's
-                        // downstream handling identical across paths.
-                        PreviewEngine::spawn(
-                            backend,
-                            config,
-                            runtime_channel_preview_sink(tx.clone(), repaint_notifier.clone()),
-                        )
-                    })
-            }
-            ProductionTranscribeBackend::Cloud(_) => None,
-            #[cfg(feature = "nemotron-local")]
-            ProductionTranscribeBackend::NemotronLocal(_) => None,
-        };
-
-        // Attach the LLM post-processing pass when the operator configured
-        // one (`VOICEPI_POST_PROCESSOR` != `none`). `from_env` returns None
-        // for the default `none` processor, so a stock config installs no
-        // backend and pays zero per-utterance cost. The pass runs before
-        // the format-command layer inside the session (`postprocess ->
-        // format -> inject` order); `SessionPostProcess`
-        // falls back to the raw transcript on any provider error, so this
-        // can only improve output, never drop dictation.
-        // Attach the LIVE-RELOADING dictionary replacement table: the
-        // session re-reads config +
-        // env + file(s) at each utterance boundary, so edits to the dictionary
-        // or the `dictionary*` live settings take effect on the next utterance
-        // without an app restart. ConfigFirst, matching the reloading prompt on
-        // the backend above.
-        // Provenance banner: name the resolved stack ONCE so the
-        // diagnostic log answers "which code path serves my dictation"
-        // without having to correlate a `[runtime] Phase B ...` line
-        // against a supervisor starting line and guess.
-        // The constructed backend supplies its provider/accelerator verdict.
-        let session_config = session_config_with(lookup);
-        if matches!(transcribe, ProductionTranscribeBackend::Local(_)) {
-            // The Vulkan policy applies only to whisper.cpp.
-            //
-            // This CLEARS any previous session's observation as well as
-            // stamping the plan: this session's model is not loaded yet,
-            // so a second session in the same process (retried install,
-            // policy flip) must not inherit the old verdict as its banner.
-            // round 2.
-            let policy = crate::whisper::gpu::parse_gpu_policy(
-                runtime.value(crate::whisper::GPU_ENV),
-                Some(&settings.device),
-            )
-            .unwrap_or_default();
-            crate::whisper::accel::begin_session(policy);
+                })
         }
-        let (stt_impl, stt_accel) = startup_provenance_for(&transcribe);
-        crate::diag::log!(
-            "{}",
-            startup_provenance_line(&session_config, stt_impl, stt_accel)
-        );
+        ProductionTranscribeBackend::Cloud(_) => None,
+    };
 
-        let mut dictate = DictateSession::new(transcribe, inject, session_config)
-            .with_worker_events_enabled()
-            .with_owned_command_hook_activity(runtime_active)
-            .with_reloading_dictionary_settings(dictionary_settings)
-            // Audible PTT press/release cues. The sink itself reads
-            // `VOICEPI_FEEDBACK_SOUNDS` live on every call, so the
-            // operator's `VOICEPI_FEEDBACK_SOUNDS=1` opt-in works via the
-            // env / config.json overlay + live reload.
-            .with_cue_sink(Box::new(crate::dictate::SessionCueSink::new(
-                settings.feedback_sounds,
-                settings.feedback_start,
-                settings.feedback_stop,
-                settings.feedback_done,
-            )))
-            // JSONL history sink — every successful utterance lands in
-            // the local history file. `history_sink_from_settings`
-            // returns `None` when `history_enabled=false`, so this pays
-            // zero per-utterance cost on that path.
-            .with_optional_history_sink(crate::dictate::history_sink_from_app_settings(settings))
-            // JSONL metrics sink.
-            .with_optional_metrics_sink(crate::dictate::metrics_sink_from_app_settings(settings))
-            // Live partial-transcription preview.
-            .with_optional_preview_engine(preview_engine)
-            // Audio ducking. `SystemAudioDucker::from_env`
-            // reads `VOICEPI_AUDIO_DUCKING` + `VOICEPI_AUDIO_DUCKING_LEVEL`
-            // and early-returns without touching WASAPI when the gate is off.
-            .with_ducker(Box::new(crate::dictate::SystemAudioDucker::new(
-                settings.audio_ducking,
-                settings.audio_ducking_level.parse().unwrap_or(0.25),
-            )))
-            // Per-utterance target-window profile matcher .
-            // Previously never attached in production, so users' `apply_profile`
-            // config was dead code -- Settings changes never fired on the Rust
-            // engine. `ReloadingProfileMatcher` re-reads `config.json` on every
-            // press;
-            // `SystemForegroundWindow` is the per-OS focused-window probe.
-            .with_profile_matcher(
-                Box::new(
-                    crate::dictate::profile::ReloadingProfileMatcher::with_config_path(
-                        config_path.map(std::path::Path::to_path_buf),
-                    ),
+    let mut session_config = session_config_with(lookup);
+    session_config.model = built.model;
+    let (stt_impl, stt_accel) = startup_provenance_for(&transcribe);
+    crate::diag::log!(
+        "{}",
+        startup_provenance_line(&session_config, stt_impl, stt_accel)
+    );
+
+    let mut dictate = DictateSession::new(transcribe, inject, session_config)
+        .with_worker_events_enabled()
+        .with_owned_command_hook_activity(runtime_active)
+        .with_reloading_dictionary_settings(dictionary_settings)
+        // Audible PTT press/release cues. The sink itself reads
+        // `VOICEPI_FEEDBACK_SOUNDS` live on every call, so the
+        // operator's `VOICEPI_FEEDBACK_SOUNDS=1` opt-in works via the
+        // env / config.json overlay + live reload.
+        .with_cue_sink(Box::new(crate::dictate::SessionCueSink::new(
+            settings.feedback_sounds,
+            settings.feedback_start,
+            settings.feedback_stop,
+            settings.feedback_done,
+        )))
+        // JSONL history sink — every successful utterance lands in
+        // the local history file. `history_sink_from_settings`
+        // returns `None` when `history_enabled=false`, so this pays
+        // zero per-utterance cost on that path.
+        .with_optional_history_sink(crate::dictate::history_sink_from_app_settings(settings))
+        // JSONL metrics sink.
+        .with_optional_metrics_sink(crate::dictate::metrics_sink_from_app_settings(settings))
+        // Live partial-transcription preview.
+        .with_optional_preview_engine(preview_engine)
+        // Audio ducking. `SystemAudioDucker::from_env`
+        // reads `VOICEPI_AUDIO_DUCKING` + `VOICEPI_AUDIO_DUCKING_LEVEL`
+        // and early-returns without touching WASAPI when the gate is off.
+        .with_ducker(Box::new(crate::dictate::SystemAudioDucker::new(
+            settings.audio_ducking,
+            settings.audio_ducking_level.parse().unwrap_or(0.25),
+        )))
+        // Per-utterance target-window profile matcher .
+        // Previously never attached in production, so users' `apply_profile`
+        // config was dead code -- Settings changes never fired on the Rust
+        // engine. `ReloadingProfileMatcher` re-reads `config.json` on every
+        // press;
+        // `SystemForegroundWindow` is the per-OS focused-window probe.
+        .with_profile_matcher(
+            Box::new(
+                crate::dictate::profile::ReloadingProfileMatcher::with_config_path(
+                    config_path.map(std::path::Path::to_path_buf),
                 ),
-                Box::new(crate::platform::foreground_window::SystemForegroundWindow),
-            );
-        // always attach the post-processing pass so a profile
-        // that flips `post_processor=ollama` reaches an actual backend.
-        // `PostProcessBackend::is_active` gates the pass on
-        // `processor != "none" && mode != "raw"` -- a stock
-        // (unset) config still emits no `post-processing` status and pays
-        // zero per-utterance cost.
-        dictate = dictate.with_post_process(Box::new(
-            crate::postprocess::SessionPostProcess::from_settings(
-                crate::postprocess::settings_from_env_with(lookup),
             ),
-        ));
-        let session: Arc<Mutex<RealSession>> = Arc::new(Mutex::new(dictate));
-
-        // Build the capture lifecycle LAST so a model-path / idle-timeout
-        // parse failure never reaches the device layer. Construction only
-        // checks the input by enumeration (a missing microphone is reported,
-        // not fatal); the microphone itself opens on each push-to-talk press
-        // and closes before transcription (#323).
-        let audio = super::rust_session_audio::SessionAudio::for_session(
-            Arc::clone(&session),
-            tx,
-            repaint_notifier,
-            &settings.audio_device,
+            Box::new(crate::platform::foreground_window::SystemForegroundWindow),
         );
-
-        Ok(RealSessionDeps {
-            session,
-            capture_stop: audio.capture_stop,
-            recording_capture: Some(audio.recording_capture),
-        })
+    if live_preview {
+        dictate = dictate.with_live_preview_sink(runtime_channel_preview_sink(
+            tx.clone(),
+            repaint_notifier.clone(),
+        ));
     }
+    // always attach the post-processing pass so a profile
+    // that flips `post_processor=ollama` reaches an actual backend.
+    // `PostProcessBackend::is_active` gates the pass on
+    // `processor != "none" && mode != "raw"` -- a stock
+    // (unset) config still emits no `post-processing` status and pays
+    // zero per-utterance cost.
+    dictate = dictate.with_post_process(Box::new(
+        crate::postprocess::SessionPostProcess::from_settings(
+            crate::postprocess::settings_from_env_with(lookup),
+        ),
+    ));
+    let session: Arc<Mutex<RealSession>> = Arc::new(Mutex::new(dictate));
+
+    // Build the capture lifecycle LAST so a model-path / idle-timeout
+    // parse failure never reaches the device layer. Construction only
+    // checks the input by enumeration (a missing microphone is reported,
+    // not fatal); the microphone itself opens on each push-to-talk press
+    // and closes before transcription (#323).
+    let audio = super::rust_session_audio::SessionAudio::for_session(
+        Arc::clone(&session),
+        tx,
+        repaint_notifier,
+        &settings.audio_device,
+    );
+
+    Ok(RealSessionDeps {
+        session,
+        capture_stop: audio.capture_stop,
+        recording_capture: Some(audio.recording_capture),
+    })
 }
 
 #[cfg(test)]

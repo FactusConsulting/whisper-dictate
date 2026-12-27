@@ -19,34 +19,12 @@
 //!
 //! # Configuration source of truth
 //!
-//! Every setting is resolved via [`crate::config::worker_env_overrides`]
-//! (`config.json → env → schema-default`). Reading raw `env::var` would
-//! silently ignore a persisted `stt_backend`/`stt_model`/`lang` when the
-//! calling shell has NOT exported the matching `VOICEPI_*` variable.
-//!
-//! # Known limitations
-//!
-//! * Per-spec `spec.model` override on local Whisper — the local builder does
-//!   NOT re-resolve the requested GGML file, so `whisper:tiny,whisper:large-v3`
-//!   would silently benchmark the same env-selected model twice with
-//!   mislabeled rows. The runner rejects such specs up-front.
-//! * WAV shapes other than 16 kHz mono int/float — [`crate::whisper::wav`]
-//!   rejects them and the item is recorded as a failure (not skipped).
-//!
-//! # Summary-line parity
-//!
-//! The runner routes through the same [`super::summarize_results`] +
-//! [`super::format_summary_line`] (pure code in `benchmark/reporting.rs`),
-//! so the `[benchmark] X/Y passed, …` line keeps its historical shape —
-//! pinned by the reporting unit tests in `benchmark/reporting.rs`.
+//! Resolve one typed runtime snapshot per benchmark specification. Override
+//! only the selected backend/model; saved credentials retain their endpoint scope.
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-#[cfg(feature = "nemotron-local")]
-use std::sync::atomic::AtomicBool;
-#[cfg(feature = "nemotron-local")]
-use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -57,13 +35,13 @@ use super::{
     MISSING_AUDIO_REASON,
 };
 use crate::corpus::{corpus_search_paths, load_corpus, resolve_corpus_manifest, CorpusItem};
-use crate::dictate::backends::cloud_transcribe::{
-    cloud_backend_local_only_checked_with_provider, CloudTranscribeConfig, STT_MODEL_ENV,
-};
-use crate::dictate::backends::CloudTranscribeBackend;
-use crate::dictate::{TranscribeBackend, TranscribeError, TranscribeResult};
+#[cfg(test)]
+use crate::dictate::TranscribeError;
+use crate::dictate::{TranscribeBackend, TranscribeResult};
 use crate::dictionary::SessionDictionary;
 use crate::postprocess::{postprocess_text, settings_from_env_with, PostprocessSettings};
+use crate::runtime::settings_snapshot::RuntimeSettingsSnapshot;
+use crate::speech_backend::{build, Usage};
 
 pub mod paths_use {
     // Re-export path helpers here so tests can reach them via the module
@@ -90,13 +68,6 @@ impl From<anyhow::Error> for NativeBenchError {
         NativeBenchError::Other(e)
     }
 }
-
-/// Default cloud STT model when the caller selects `stt_backend=openai` but
-/// has NOT set `VOICEPI_STT_MODEL` (nor a per-spec `openai:<model>`). Matches
-/// the Python benchmark's `spec.model or get_value("VOICEPI_STT_MODEL",
-/// "gpt-4o-mini-transcribe")` fallback so a bare `openai` bench never sends
-/// requests with an empty `model` field.
-const DEFAULT_CLOUD_MODEL: &str = "gpt-4o-mini-transcribe";
 
 /// Entry point wired into [`super::handle_bench`].
 ///
@@ -147,29 +118,12 @@ pub fn run_with(items: &[CorpusItem], appdata: &Path) -> Result<(), NativeBenchE
     run_with_writer(items, appdata, &mut stdout)
 }
 
-/// Snapshot of the `VOICEPI_*` env the runner should honour, resolved via
-/// [`crate::config::worker_env_overrides`] once at the top of [`run_with_writer`]
-/// so a persisted `config.json` beats a stale calling-shell env. Direct
-/// `env::var` still wins when the setting is not in
-/// `settings_schema.json` (e.g. `VOICEPI_STT_API_KEY`, `OPENAI_API_KEY`,
-/// `GROQ_API_KEY`, `VOICEPI_WHISPER_MODEL_PATH`).
-fn resolved_env() -> BTreeMap<String, String> {
-    crate::config::worker_env_overrides().into_iter().collect()
-}
-
-/// Lookup helper the backend builders share: schema-resolved value first,
-/// then the raw process env, then `None`. Empty / whitespace-only strings
-/// collapse to `None` so downstream `from_env_with` parsers keep their
-/// blank-is-unset semantics.
-fn env_lookup<'a>(resolved: &'a BTreeMap<String, String>) -> impl Fn(&str) -> Option<String> + 'a {
-    move |name: &str| {
-        resolved
-            .get(name)
-            .cloned()
-            .or_else(|| std::env::var(name).ok())
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
+fn runtime_for_spec(raw: &Value, spec: &BackendSpec) -> Result<RuntimeSettingsSnapshot> {
+    let mut overrides = vec![("VOICEPI_STT_BACKEND".to_owned(), spec.backend.clone())];
+    if let Some(model) = &spec.model {
+        overrides.push(("VOICEPI_STT_MODEL".to_owned(), model.clone()));
     }
+    RuntimeSettingsSnapshot::from_config(raw, overrides)
 }
 
 /// The writer-parameterised core of [`run_with`]. Split out so the UI thread
@@ -188,26 +142,15 @@ pub fn run_with_writer(
         )));
     }
 
-    let resolved = resolved_env();
-    let lookup = env_lookup(&resolved);
-    // `stt_provider` is UI-owned (and therefore intentionally absent from the
-    // worker environment). Preserve it explicitly so a custom endpoint using
-    // the Nemotron model id is not mistaken for Riva gRPC by the benchmark.
-    // A missing provider key means "infer from the configured model" for
-    // compatibility callers. Do not let AppSettings' display default
-    // (`openai`) disable Nemotron inference for env-only benchmark runs.
-    let provider = crate::config::load_explicit_stt_provider()
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-
-    let raw_spec = lookup("VOICEPI_STT_BACKEND").unwrap_or_default();
-    let spec_str = if raw_spec.trim().is_empty() {
-        "whisper"
-    } else {
-        raw_spec.as_str()
-    };
-    let specs = parse_backend_specs(spec_str).map_err(NativeBenchError::Other)?;
+    let raw = crate::config::load_raw_config()?;
+    let ambient = std::env::var("VOICEPI_STT_BACKEND").ok();
+    let spec_str = raw
+        .get("stt_backend")
+        .and_then(Value::as_str)
+        .or(ambient.as_deref())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("whisper");
+    let specs = parse_backend_specs(spec_str)?;
 
     // Feature + spec-shape gates BEFORE any I/O so the caller gets a fast,
     // clear reason. `Unsupported` is reserved for build-feature mismatches
@@ -233,22 +176,6 @@ pub fn run_with_writer(
                 spec.raw
             )));
         }
-        // an `openai` spec without an API key silently passes construction
-        // and then produces N failed rows before exit. Validate here so
-        // the user sees the failure before touching any audio.
-        if spec.backend == "openai" {
-            let cloud_cfg = cloud_config_for_spec(spec, &lookup);
-            if cloud_cfg.api_key.is_empty()
-                && !crate::privacy::is_loopback_url(cloud_cfg.base_url.trim())
-                && !crate::cloud_api::is_nemotron_in_process_endpoint(&cloud_cfg.base_url)
-            {
-                return Err(NativeBenchError::Other(anyhow::anyhow!(
-                    "openai benchmark backend requires a cloud API key \
-                     (set VOICEPI_STT_API_KEY, OPENAI_API_KEY, or GROQ_API_KEY \
-                     matching the configured base_url)"
-                )));
-            }
-        }
     }
 
     // Pre-resolve every audio path so both the "skip all when everything is
@@ -263,35 +190,43 @@ pub fn run_with_writer(
         .collect();
     let any_audio_present = resolved_items.iter().any(|(_, p)| p.exists());
 
-    // Dictionary + postprocess pipeline: loaded ONCE per bench run (the
-    // reloading providers used by
-    // the live session are overkill for a short bench pass). Without
-    // these, WER/exact-match/term-hit scores would measure the raw backend
-    // text instead of the pipeline the user actually dictates through, so a
-    // configured dictionary or post-processor would be silently absent from
-    // the numbers.
-    let dictionary = crate::dictionary::load_session_dictionary_with(&lookup);
-    let post_settings = settings_from_env_with(&lookup);
-
-    let mut scoring_events: Vec<BenchmarkEvent> = Vec::new();
-    for spec in &specs {
-        let backend = if any_audio_present {
-            Some(build_backend(spec, &lookup, &dictionary, &provider)?)
+    let mut scoring_events = Vec::new();
+    for mut spec in specs {
+        let runtime = runtime_for_spec(&raw, &spec)?;
+        let lookup = |name: &str| runtime.value(name).map(str::to_owned);
+        let dictionary = crate::dictionary::load_session_dictionary_with(&lookup);
+        let post_settings = settings_from_env_with(lookup);
+        let built = any_audio_present
+            .then(|| build(&runtime, Usage::Recording(&dictionary)))
+            .transpose()?;
+        let settings = runtime.settings();
+        spec.model = Some(if spec.backend == "whisper" {
+            runtime
+                .value("VOICEPI_WHISPER_MODEL_PATH")
+                .unwrap_or(&settings.model)
+                .to_owned()
         } else {
-            None
-        };
+            settings.stt_model.clone()
+        });
+        let mixed = settings.lang == "da,en";
         for (item, audio) in &resolved_items {
-            let event = if !audio.exists() {
-                annotate_event(skipped_event(item, audio, MISSING_AUDIO_REASON), item, spec)
-            } else if let Some(backend) = backend.as_deref() {
-                run_one_item(item, audio, backend, spec, &dictionary, &post_settings)
-            } else {
-                // Unreachable: `any_audio_present` is true iff at least one
-                // resolved audio exists, and the outer `!audio.exists()`
-                // branch handles the missing ones. Defence-in-depth path so
-                // a refactor that skips the branch cannot silently drop rows.
-                annotate_event(skipped_event(item, audio, MISSING_AUDIO_REASON), item, spec)
+            let mut event = match &built {
+                Some(built) => run_one_item(
+                    item,
+                    audio,
+                    &built.backend,
+                    &spec,
+                    &dictionary,
+                    &post_settings,
+                    mixed,
+                ),
+                None => annotate_event(
+                    skipped_event(item, audio, MISSING_AUDIO_REASON),
+                    item,
+                    &spec,
+                ),
             };
+            event["stt_keywords"] = json!(settings.stt_keywords);
             emit_jsonl(&event, out)?;
             scoring_events.push(scoring_event_from(&event));
         }
@@ -307,250 +242,12 @@ pub fn run_with_writer(
     Ok(())
 }
 
-/// Object-safe transcribe backend so per-spec build can hand back either the
-/// cloud or the local variant behind one type without paying vtable cost on
-/// the hot session path — this runner is CLI-only, not the live dictation
-/// loop, so an extra indirect call per corpus item is irrelevant.
-trait AnyTranscribeBackend {
-    fn transcribe(
-        &self,
-        pcm: &[f32],
-        sample_rate: u32,
-    ) -> Result<TranscribeResult, TranscribeError>;
-    /// Apply this item's language hint before the next `transcribe` call. A
-    /// bench corpus can mix languages (Danish + English fixtures in the same
-    /// run); without this override the backend would be built once with the
-    /// global `VOICEPI_LANG` and every English row would decode with a Danish
-    /// hint. The empty string ("auto") is passed
-    /// through as `None` on the override so `effective_language` falls back
-    /// to the config hint / auto-detect.
-    fn apply_item_language(&self, language: Option<&str>);
-}
-
-struct CloudDyn(CloudTranscribeBackend);
-impl AnyTranscribeBackend for CloudDyn {
-    fn transcribe(
-        &self,
-        pcm: &[f32],
-        sample_rate: u32,
-    ) -> Result<TranscribeResult, TranscribeError> {
-        self.0.transcribe(pcm, sample_rate)
-    }
-    fn apply_item_language(&self, language: Option<&str>) {
-        apply_language_via_profile(&self.0, language);
-    }
-}
-
-#[cfg(feature = "nemotron-local")]
-struct NemotronDyn(crate::dictate::backends::NemotronLocalTranscribeBackend);
-#[cfg(feature = "nemotron-local")]
-impl AnyTranscribeBackend for NemotronDyn {
-    fn transcribe(
-        &self,
-        pcm: &[f32],
-        sample_rate: u32,
-    ) -> Result<TranscribeResult, TranscribeError> {
-        self.0.transcribe(pcm, sample_rate)
-    }
-
-    fn apply_item_language(&self, language: Option<&str>) {
-        apply_language_via_profile(&self.0, language);
-    }
-}
-
-#[cfg(feature = "whisper-rs-local")]
-struct LocalDyn(crate::dictate::backends::WhisperLocalTranscribeBackend);
-#[cfg(feature = "whisper-rs-local")]
-impl AnyTranscribeBackend for LocalDyn {
-    fn transcribe(
-        &self,
-        pcm: &[f32],
-        sample_rate: u32,
-    ) -> Result<TranscribeResult, TranscribeError> {
-        self.0.transcribe(pcm, sample_rate)
-    }
-    fn apply_item_language(&self, language: Option<&str>) {
-        apply_language_via_profile(&self.0, language);
-    }
-}
-
-/// Shared per-item language override for both backends. Reuses the profile
-/// override seam ([`crate::dictate::TranscribeBackend::apply_profile_overrides`])
-/// each backend already exposes for the live target-profile matcher, since
-/// both wire the resulting override into `effective_language`. The map is
-/// scoped to `"language"` only — we do not touch `initial_prompt` or `model`
-/// so the reloading-dictionary prompt built at construction stays intact.
-fn apply_language_via_profile<B: TranscribeBackend + ?Sized>(backend: &B, language: Option<&str>) {
+fn apply_language_via_profile(backend: &dyn TranscribeBackend, language: Option<&str>) {
     let mut overrides = BTreeMap::new();
     if let Some(lang) = language.map(str::trim).filter(|s| !s.is_empty()) {
         overrides.insert("language".to_owned(), lang.to_owned());
     }
     backend.apply_profile_overrides(&overrides);
-}
-
-fn cloud_config_for_spec(
-    spec: &BackendSpec,
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> CloudTranscribeConfig {
-    CloudTranscribeConfig::from_env_with(|name| {
-        if name == STT_MODEL_ENV {
-            spec.model.clone().or_else(|| lookup(name))
-        } else {
-            lookup(name)
-        }
-    })
-}
-
-fn build_backend<F>(
-    spec: &BackendSpec,
-    lookup: &F,
-    dictionary: &SessionDictionary,
-    provider: &str,
-) -> Result<Box<dyn AnyTranscribeBackend>, NativeBenchError>
-where
-    F: Fn(&str) -> Option<String>,
-{
-    match spec.backend.as_str() {
-        "openai" => {
-            let mut config = cloud_config_for_spec(spec, lookup);
-            // The in-process URI is authoritative even for upgraded configs
-            // that predate the persisted `stt_provider` field. AppSettings and
-            // transcribe-file infer the same providerless shape, so benchmark
-            // must not accidentally hand this non-HTTP URI to CloudDyn.
-            if crate::cloud_api::is_nemotron_in_process_endpoint(&config.base_url) {
-                #[cfg(feature = "nemotron-local")]
-                {
-                    return build_local_nemotron(config, dictionary, lookup);
-                }
-                #[cfg(not(feature = "nemotron-local"))]
-                {
-                    return Err(NativeBenchError::Unsupported(
-                        "in-process Nemotron requires --features nemotron-local".to_owned(),
-                    ));
-                }
-            }
-            // when neither the spec NOR the env sets
-            // a model, the cloud path defaults to
-            // "gpt-4o-mini-transcribe". Keep that cloud-only fallback after
-            // the in-process branch: an empty local Nemotron request means
-            // the pinned multilingual model, not an OpenAI model id.
-            if config.model.is_empty() {
-                config.model = DEFAULT_CLOUD_MODEL.to_owned();
-            }
-            // fold dictionary terms into the cloud
-            // prompt so dictionary-biased runs measure the same prompt
-            // the live session would send. Static fold (not
-            // `with_reloading_prompt`) — the dictionary is loaded once
-            // per bench run and does not need mid-run reloads.
-            if !crate::cloud_api::is_hviske_model(&config.model) {
-                dictionary.fold_into_prompt(&mut config.prompt);
-            }
-            // enforce the local-only privacy lock
-            // BEFORE constructing the backend. The direct constructor
-            // would silently POST corpus audio to a remote endpoint when
-            // `VOICEPI_LOCAL_ONLY=1`; the live session rejects the same
-            // combination through this guarded constructor and the bench
-            // must not have a lower privacy bar.
-            let local_only = crate::whisper::model_manager::is_local_only();
-            let backend =
-                cloud_backend_local_only_checked_with_provider(local_only, config, provider)
-                    .map_err(|e| {
-                        NativeBenchError::Other(anyhow::anyhow!("cloud backend rejected: {e}"))
-                    })?;
-            Ok(Box::new(CloudDyn(backend)))
-        }
-        "whisper" => build_local_whisper(spec, dictionary, lookup),
-        other => Err(NativeBenchError::Other(anyhow::anyhow!(
-            "unsupported benchmark backend '{other}'; expected whisper or openai"
-        ))),
-    }
-}
-
-#[cfg(feature = "nemotron-local")]
-fn build_local_nemotron(
-    cloud: CloudTranscribeConfig,
-    dictionary: &SessionDictionary,
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<Box<dyn AnyTranscribeBackend>, NativeBenchError> {
-    use crate::dictate::backends::{NemotronLocalBackendConfig, NemotronLocalTranscribeBackend};
-
-    let terms = dictionary
-        .dictionary
-        .prompt_terms(dictionary.max_terms, dictionary.max_chars);
-    let local_only = crate::whisper::model_manager::is_local_only();
-    let config: NemotronLocalBackendConfig =
-        crate::dictate::backends::nemotron_local::config_from_settings(
-            &cloud.model,
-            lookup("VOICEPI_DEVICE").as_deref().unwrap_or("auto"),
-            cloud.language,
-            cloud.prompt,
-            lookup("VOICEPI_NEMOTRON_LIBRARY").as_deref(),
-            local_only,
-            Arc::new(AtomicBool::new(true)),
-        )
-        .map_err(|error| {
-            NativeBenchError::Other(anyhow::anyhow!(
-                "Nemotron benchmark configuration: {error:#}"
-            ))
-        })?;
-    Ok(Box::new(NemotronDyn(
-        NemotronLocalTranscribeBackend::new(config, None).with_static_prompt_terms(terms),
-    )))
-}
-
-#[cfg(feature = "whisper-rs-local")]
-fn build_local_whisper(
-    _spec: &BackendSpec,
-    dictionary: &SessionDictionary,
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<Box<dyn AnyTranscribeBackend>, NativeBenchError> {
-    Ok(Box::new(LocalDyn(build_local_whisper_backend(
-        dictionary, lookup,
-    )?)))
-}
-
-#[cfg(feature = "whisper-rs-local")]
-fn build_local_whisper_backend(
-    dictionary: &SessionDictionary,
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<crate::dictate::backends::WhisperLocalTranscribeBackend, NativeBenchError> {
-    use crate::dictate::backends::whisper_local::WhisperBackendConfig;
-    use crate::dictate::backends::WhisperLocalTranscribeBackend;
-    use crate::whisper::{dispatch, parse_idle_timeout_from_env, IdleUnloadingModel};
-
-    let model_path = std::env::var(dispatch::MODEL_PATH_ENV).ok();
-    let model_name = lookup(dispatch::MODEL_NAME_ENV);
-    let model = dispatch::resolve_model(model_path.as_deref(), model_name.as_deref())
-        .map_err(|e| NativeBenchError::Other(anyhow::anyhow!("resolve whisper model: {e:#}")))?;
-    let idle = parse_idle_timeout_from_env()
-        .map_err(|e| NativeBenchError::Other(anyhow::anyhow!("whisper idle timeout: {e:#}")))?;
-    let model = IdleUnloadingModel::for_local_whisper(model, idle);
-    let language = lookup("VOICEPI_LANG");
-    let mut initial_prompt = lookup("VOICEPI_INITIAL_PROMPT");
-    // fold dictionary terms into the local Whisper
-    // `initial_prompt` so a bench with dictionary terms configured measures
-    // the same biased prompt the live session sends.
-    dictionary.fold_into_prompt(&mut initial_prompt);
-    let config = WhisperBackendConfig {
-        language,
-        initial_prompt,
-    };
-    Ok(WhisperLocalTranscribeBackend::new(model, config))
-}
-
-#[cfg(not(feature = "whisper-rs-local"))]
-fn build_local_whisper(
-    _spec: &BackendSpec,
-    _dictionary: &SessionDictionary,
-    _lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<Box<dyn AnyTranscribeBackend>, NativeBenchError> {
-    // Unreachable — `run_with_writer` rejects a `whisper` spec before this
-    // is called on a build without the feature. Kept as a defence-in-depth
-    // return so a future refactor that skips the pre-check still errors
-    // cleanly instead of compiling nothing on the miss.
-    Err(NativeBenchError::Unsupported(
-        "native requires --features whisper-rs-local".to_owned(),
-    ))
 }
 
 /// Run one corpus item through `backend`, decoding its WAV first. Missing
@@ -559,10 +256,11 @@ fn build_local_whisper(
 fn run_one_item(
     item: &CorpusItem,
     audio: &Path,
-    backend: &dyn AnyTranscribeBackend,
+    backend: &dyn TranscribeBackend,
     spec: &BackendSpec,
     dictionary: &SessionDictionary,
     post_settings: &PostprocessSettings,
+    mixed: bool,
 ) -> Value {
     if !audio.exists() {
         return annotate_event(skipped_event(item, audio, MISSING_AUDIO_REASON), item, spec);
@@ -570,12 +268,15 @@ fn run_one_item(
     // Apply this item's language hint (empty → auto/None) BEFORE the
     // transcribe call so a mixed-language corpus decodes each row with the
     // right hint.
-    let per_item_lang = if item.language.is_empty() {
-        None
-    } else {
-        Some(item.language.as_str())
-    };
-    backend.apply_item_language(per_item_lang);
+    // Do not leak the reference language to a bilingual evaluation.
+    apply_language_via_profile(
+        backend,
+        if mixed {
+            Some("da,en")
+        } else {
+            Some(&item.language)
+        },
+    );
     let started = Instant::now();
     let event_body = match crate::whisper::decode_wav_16k_mono(audio) {
         Ok(pcm) => match backend.transcribe(&pcm, 16_000) {
@@ -650,6 +351,7 @@ fn success_event(
         "event": "benchmark_result",
         "text": final_text,
         "raw_text": raw_text,
+        "is_hallucination": result.is_hallucination,
         "dictionary_text": dictionary_text,
         "dictionary_replacements": dictionary_replacements,
         "post_processor": post.provider,
@@ -764,7 +466,7 @@ fn scoring_event_from(event: &Value) -> BenchmarkEvent {
 pub(crate) struct FixedTextBackend {
     pub text: String,
     pub raw_text: String,
-    /// Captures the last language passed via `apply_item_language`, so the
+    /// Captures the last language passed via the profile override, so the
     /// per-item-language regression test can assert the runner threaded the
     /// corpus-item hint through instead of reusing the global config hint.
     pub last_language: std::sync::Mutex<Option<String>>,
@@ -795,7 +497,7 @@ impl FixedTextBackend {
 }
 
 #[cfg(test)]
-impl AnyTranscribeBackend for FixedTextBackend {
+impl TranscribeBackend for FixedTextBackend {
     fn transcribe(
         &self,
         pcm: &[f32],
@@ -810,8 +512,8 @@ impl AnyTranscribeBackend for FixedTextBackend {
             ..Default::default()
         })
     }
-    fn apply_item_language(&self, language: Option<&str>) {
-        *self.last_language.lock().unwrap() = language.map(str::to_owned);
+    fn apply_profile_overrides(&self, settings: &BTreeMap<String, String>) {
+        *self.last_language.lock().unwrap() = settings.get("language").cloned();
     }
 }
 

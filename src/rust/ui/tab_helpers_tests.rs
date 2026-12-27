@@ -168,7 +168,7 @@ fn stt_detail_summary_falls_back_to_provider_default_model_when_blank() {
         ..Default::default()
     });
     let (_, _, value) = openai.stt_detail_summary();
-    assert_eq!(value, "gpt-4o-mini-transcribe");
+    assert_eq!(value, crate::cloud_api::OPENAI_MODEL);
 }
 
 #[test]

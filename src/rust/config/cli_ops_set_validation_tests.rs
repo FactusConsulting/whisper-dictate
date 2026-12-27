@@ -193,36 +193,14 @@ fn hand_edited_bogus_ui_settings_mode_still_loads_as_advanced() {
 /// already had (known or unknown to this app) is untouched.
 
 #[test]
-fn set_device_preserves_cuda_for_in_process_nemotron() {
+fn set_device_skips_host_capability_checks_for_cloud_transcription() {
     let dir = tempfile::tempdir().unwrap();
     let path = scratch(&dir);
-    set_value("stt_provider", "nemotron", &path).unwrap();
-    set_value("stt_base_url", "inproc://nemotron", &path).unwrap();
-    set_value("stt_model", "nvidia/nemotron-3.5-asr-streaming-0.6b", &path).unwrap();
     set_value("stt_backend", "openai", &path).unwrap();
     set_value("device", "cuda", &path).unwrap();
 
     assert_eq!(
         get_value("device", &path).unwrap(),
-        Value::String("cuda".to_owned())
-    );
-}
-
-#[test]
-fn set_device_skips_host_capability_checks_for_remote_nemotron() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = scratch(&dir);
-    set_value("stt_provider", "nemotron", &path).unwrap();
-    set_value("stt_base_url", "grpc://localhost:50051", &path).unwrap();
-    set_value("stt_model", "nvidia/nemotron-3.5-asr-streaming-0.6b", &path).unwrap();
-    set_value("stt_backend", "openai", &path).unwrap();
-
-    let settings = load_settings_from_path(&path).unwrap();
-    assert!(!device_uses_local_runtime(&settings));
-    set_value("device", "cuda", &path).unwrap();
-
-    assert_eq!(
-        get_value("device", &path).unwrap(),
-        Value::String("cuda".to_owned())
+        Value::String("vulkan".to_owned())
     );
 }

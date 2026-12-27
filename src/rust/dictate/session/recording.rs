@@ -83,7 +83,36 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
             return Err(e);
         }
         self.state = SessionState::Recording { id };
+        let preview = self.live_preview_callback();
+        if let Err(error) = self.transcribe.start_live(preview) {
+            self.abandon_recording(writer)?;
+            return Err(SessionError::LiveTranscription(error.to_string()));
+        }
         Ok(id)
+    }
+
+    fn live_preview_callback(&mut self) -> Arc<dyn Fn(String) + Send + Sync> {
+        let Some(sink) = self.live_preview_sink.clone() else {
+            static DISABLED: std::sync::LazyLock<Arc<dyn Fn(String) + Send + Sync>> =
+                std::sync::LazyLock::new(|| Arc::new(drop));
+            return Arc::clone(&DISABLED);
+        };
+        let samples = Arc::new(AtomicUsize::new(0));
+        let current = Arc::downgrade(&samples);
+        self.live_preview_samples = Some(samples);
+        Arc::new(move |text| {
+            if let Some(samples) = current.upgrade() {
+                sink(PreviewEmission {
+                    text,
+                    recording_s: samples.load(Ordering::Acquire) as f64 / f64::from(SR),
+                });
+            }
+        })
+    }
+
+    pub(super) fn discard_live(&mut self) {
+        self.live_preview_samples = None;
+        self.transcribe.cancel_live();
     }
 
     /// Second half of [`Self::start`]: emit `status=recording`, play the
@@ -103,6 +132,8 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
             &self.capture_extras(),
             self.worker_event_output,
         ) {
+            self.discard_live();
+            self.frame_buf.clear();
             self.state = SessionState::Idle;
             return Err(e);
         }
@@ -134,6 +165,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         if !matches!(self.state, SessionState::Recording { .. }) {
             return Ok(());
         }
+        self.discard_live();
         self.frame_buf.clear();
         self.state = SessionState::Idle;
         self.recording_audio_loss = None;
@@ -171,6 +203,12 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
                 .unwrap_or(frame.len());
             let accepted = &frame[..accepted_len];
             self.frame_buf.extend_from_slice(accepted);
+            if !accepted.is_empty() {
+                if let Some(samples) = &self.live_preview_samples {
+                    samples.store(self.frame_buf.len(), Ordering::Release);
+                }
+                self.transcribe.push_live(accepted);
+            }
             // Forward a copy to the preview worker so it can accumulate its
             // own sliding-window buffer without locking on the session's
             // hot-path Vec. `push_frame` on the engine is a channel send;
@@ -255,6 +293,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         writer: &mut W,
     ) -> Result<UtteranceOutcome, SessionError> {
         debug_assert!(matches!(self.state, SessionState::Transcribing { .. }));
+        self.live_preview_samples = None;
 
         // Audible release cue -- `play_cue("stop")` fires after capture
         // is stopped and BEFORE the transcribe pass runs. Fires exactly
@@ -283,6 +322,13 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         // contract.
         self.audio_ducker.exit();
         let outcome = self.run_transcription(writer, &buf);
+        // No-audio, skip and event-write failures can bypass `transcribe`.
+        if matches!(
+            outcome,
+            Ok(UtteranceOutcome::NoAudio | UtteranceOutcome::Skipped { .. }) | Err(_)
+        ) {
+            self.transcribe.cancel_live();
+        }
         // Includes skipped/empty/error paths, before a ready-event write can
         // fail. A recording without an utterance must never flag the next one.
         self.recording_audio_loss = None;

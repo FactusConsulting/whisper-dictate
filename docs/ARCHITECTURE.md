@@ -43,7 +43,7 @@ hotkey press
 hotkey release
     -> finish the recording boundary
     -> validate and normalize audio
-    -> transcribe locally or through a configured cloud endpoint
+    -> transcribe locally, upload the clip, or commit a live stream
     -> apply dictionary replacements and optional post-processing
     -> inject or print the text
 ```
@@ -85,13 +85,18 @@ platform device layer resolves the configured microphone, and the shared DSP
 layer applies duration, level, signal-to-noise, gain, and trailing-silence
 checks before transcription.
 
+OpenAI Live streams audio during recording, before the final signal checks.
+Cancelling discards the result but cannot retract audio already sent.
+Live previews are display-only. Only the completed transcript passes through
+replacements, post-processing, history and injection.
+
 The microphone is open only while recording. Runtime start (including a
 settings restart) only checks, by enumerating devices, which input exists; it
 never opens a stream, and with no input device at all the runtime still starts
 and reports the missing microphone. The capture device opens when push-to-talk
 is pressed (or toggled on); the `recording` status, the start cue and audio
 ducking follow only once it is open. It closes when the recording ends, after
-the short release tail and before transcription starts. Explicit runtime Stop
+the short release tail and before the final transcription pass. Explicit runtime Stop
 interrupts that tail and discards the pending recording without starting
 transcription. Teardown and the Recording-to-Transcribing decision share a
 short lifecycle guard: Stop winning that decision prevents a new pass; a pass
@@ -121,12 +126,12 @@ normal dictation, so their recommendations match the runtime gate.
 The supported engines are:
 
 - `whisper`: local whisper.cpp inference using GGML model files;
-- `openai`: an OpenAI-compatible transcription request using provider
-  configuration for OpenAI, Groq, or a custom endpoint;
-- `openai` + provider `nemotron` + `inproc://nemotron`: local Nemotron 3.5
-  GGUF inference through the dynamically loaded NeMo-Speech.cpp C ABI. Official
-  model/runtime assets are downloaded and SHA-256 verified into the per-user
-  cache on first use; explicit paths remain available for offline installs.
+- `openai`: OpenAI, Groq or a custom HTTP endpoint, including the local
+  Hviske service. OpenAI Live uses a dedicated transcription WebSocket.
+
+Live sessions, file transcription and benchmarking resolve typed settings
+and provider credentials before they construct the selected backend.
+Only push-to-talk supports streaming. Files and benchmarks require a recorded-audio model.
 
 Catalog-managed local models are downloaded only after an explicit user action
 and are verified with SHA-256 before use. A model supplied through
@@ -148,6 +153,10 @@ Dictionary terms are fitted into bounded term and character budgets before
 being added to the transcription prompt. Replacements are applied separately
 to the returned text. This keeps prompt size bounded while allowing exact
 product-name and vocabulary corrections.
+
+OpenAI receives the base prompt and a separate bounded keyword list.
+Disabling keyword hints does not disable local replacements.
+Other compatible providers continue to receive their existing prompt format.
 
 Optional post-processing runs after transcription and dictionary replacements.
 It can use local Ollama or a configured OpenAI-compatible chat endpoint. The

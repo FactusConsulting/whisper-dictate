@@ -127,6 +127,7 @@ impl WhisperDictateApp {
         // dictation keeps flowing (and the meter/log keep updating) whether the UI
         // is in the full window or the compact strip.
         self.poll_runtime();
+        self.poll_read_selection(ctx);
         self.cancel_hotkey_verification_if_controls_hidden();
         self.poll_hotkey_verification();
         self.poll_background_task();
@@ -355,12 +356,9 @@ impl WhisperDictateApp {
 
     pub(in crate::ui) fn cloud_stt_missing_api_key(&self) -> bool {
         let loopback = crate::privacy::is_loopback_url(self.settings.stt_base_url.trim());
-        let in_process = self.current_cloud_provider() == CloudProvider::Nemotron
-            && crate::cloud_api::is_nemotron_in_process_endpoint(self.settings.stt_base_url.trim());
         self.settings.stt_backend == "openai"
             && self.local_hviske_model().is_none()
             && !loopback
-            && !in_process
             && self.stt_api_key_input.trim().is_empty()
     }
 

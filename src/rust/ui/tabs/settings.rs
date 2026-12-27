@@ -1,4 +1,3 @@
-use super::speech_advanced::stt_base_url_visible;
 use super::*;
 use egui_material_icons::icons;
 
@@ -140,22 +139,6 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
     match tab {
         Tab::Log => {}
         Tab::Speech => {
-            // Resolve the provider AND the model from the settings AS THEY
-            // STAND BEFORE any reset below — `stt_base_url_visible`'s
-            // Custom-provider and hosted-Nemotron-multilingual-warning
-            // exceptions must see the user's actual current provider/model,
-            // not whatever `stt_provider`/`stt_model` get reset to a few
-            // lines down: both keys must be captured before the reset so
-            // the warning-based exception evaluates against the real
-            // values instead of an empty model.
-            let provider = CloudProvider::from_raw(&settings.stt_provider)
-                .unwrap_or_else(|| CloudProvider::from_settings(settings));
-            let original_stt_model = settings.stt_model.clone();
-            // Whether `stt_provider` itself is about to be reset below.
-            // `stt_base_url` is functionally COUPLED to it (a provider's
-            // endpoint), not merely another independent Advanced-only field
-            // — see the coupling note on the `stt_base_url` reset a few
-            // lines down for why that distinction matters here .
             let provider_reset = setting_visible(mode, "stt_provider");
             if setting_visible(mode, "stt_backend") {
                 settings.stt_backend = defaults.stt_backend;
@@ -169,26 +152,17 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             if setting_visible(mode, "stt_model") {
                 settings.stt_model = defaults.stt_model;
             }
-            // Reset `stt_base_url` whenever ITS ROW IS VISIBLE (unchanged),
-            // OR whenever `stt_provider` itself was just reset above — even
-            // if the endpoint row stays hidden (third instance of
-            // this ordering/coupling defect class after the provider and
-            // model snapshot fixes above). `stt_base_url` is not an
-            // independent hidden Advanced field the "only touch what's
-            // visible" Reset rule is meant to protect; it is the CURRENT
-            // provider's endpoint. Resetting the visible provider back to
-            // its default (e.g. Groq -> OpenAI) while leaving a stale
-            // provider's endpoint in place produces a silently mismatched
-            // provider/endpoint pair — a credential-routing bug, not a
-            // cosmetic one: a subsequent "Test cloud API" call (or a real
-            // request) sends the NEW provider's key to the OLD provider's
-            // URL. A coupled hidden setting must reset with its visible
-            // driver, full stop; only settings with NO such coupling stay
-            // gated on their own visibility.
-            if provider_reset
-                || stt_base_url_visible(mode, provider, &original_stt_model, &settings.stt_base_url)
-            {
+            if provider_reset || setting_visible(mode, "stt_base_url") {
                 settings.stt_base_url = defaults.stt_base_url;
+            }
+            if setting_visible(mode, "stt_keywords") {
+                settings.stt_keywords = defaults.stt_keywords;
+            }
+            if setting_visible(mode, "read_selection_hotkey") {
+                settings.read_selection_hotkey = defaults.read_selection_hotkey;
+            }
+            if setting_visible(mode, "tts_voice") {
+                settings.tts_voice = defaults.tts_voice;
             }
             if setting_visible(mode, "stt_timeout_ms") {
                 settings.stt_timeout_ms = defaults.stt_timeout_ms;

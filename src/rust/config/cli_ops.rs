@@ -22,8 +22,7 @@ use crate::config::load_settings_from_path;
 use crate::config::runtime_settings;
 use crate::config::settings::AppSettings;
 use crate::whisper::device_options::{
-    available_device_values, canonicalize_device_value_for_provider,
-    is_device_supported_for_provider, missing_device_hint,
+    available_device_values, canonicalize_device_value, is_device_supported, missing_device_hint,
 };
 
 /// Settings key whose set-path needs the device-aware pre-validation and
@@ -97,26 +96,13 @@ pub fn set_value(key: &str, value: &str, path: &Path) -> Result<PathBuf> {
     if !value.trim().is_empty() {
         super::numeric::validate_numeric(key, value)?;
     }
-    // Resolve the existing typed snapshot before canonicalising `device` so
-    // the Nemotron provider can retain its distinct CUDA runtime selector.
-    // This also infers Nemotron for older configs that only persisted its
-    // in-process endpoint or model id.
     let mut object = match load_raw_config_object(path)? {
         Value::Object(object) => object,
         _ => Map::new(),
     };
-    let existing = AppSettings::from_value(Value::Object(object.clone()))?;
-    let provider_for_device = if existing.stt_backend.eq_ignore_ascii_case("openai") {
-        existing.stt_provider.as_str()
-    } else {
-        ""
-    };
     let write_value = if key == DEVICE_KEY {
-        normalise_device_for_set(
-            value,
-            provider_for_device,
-            device_uses_local_runtime(&existing),
-        )?
+        let local = object.get("stt_backend").and_then(Value::as_str) != Some("openai");
+        normalise_device_for_set(value, local)?
     } else if key == UI_SETTINGS_MODE_KEY {
         validate_ui_settings_mode_for_set(value)?
     } else {
@@ -194,19 +180,9 @@ fn save_raw_config_object(object: Map<String, Value>, path: &Path) -> Result<Pat
 /// [`AppSettings::validate`] would produce a less friendly error and,
 /// more importantly, leaves the JSON insert done before validation. By
 /// refusing here we keep the on-disk file byte-identical on failure.
-fn device_uses_local_runtime(settings: &AppSettings) -> bool {
-    !settings.stt_backend.eq_ignore_ascii_case("openai")
-        || (settings.stt_provider.eq_ignore_ascii_case("nemotron")
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&settings.stt_base_url))
-}
-
-fn normalise_device_for_set(
-    value: &str,
-    provider: &str,
-    enforce_host_capability: bool,
-) -> Result<String> {
-    let canonical = canonicalize_device_value_for_provider(value, provider);
-    if enforce_host_capability && !is_device_supported_for_provider(&canonical, provider) {
+fn normalise_device_for_set(value: &str, enforce_host_capability: bool) -> Result<String> {
+    let canonical = canonicalize_device_value(value);
+    if enforce_host_capability && !is_device_supported(&canonical) {
         let allowed = available_device_values().join(", ");
         let extra = missing_device_hint(&canonical)
             .map(|hint| format!("\n{hint}"))

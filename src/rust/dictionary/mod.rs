@@ -114,19 +114,27 @@ impl Dictionary {
         max_terms: usize,
         max_chars: usize,
     ) -> Option<String> {
-        let terms = self.prompt_terms(max_terms, max_chars);
-        let mut parts = Vec::new();
-        if let Some(base_prompt) = base_prompt.map(str::trim).filter(|value| !value.is_empty()) {
-            parts.push(base_prompt.to_owned());
+        Self::prompt_from_terms(base_prompt, &self.prompt_terms(max_terms, max_chars))
+    }
+
+    /// Format an already budgeted selection for models without keyword fields.
+    pub(crate) fn prompt_from_terms(base_prompt: Option<&str>, terms: &[String]) -> Option<String> {
+        let base = base_prompt.unwrap_or_default().trim();
+        if terms.is_empty() {
+            return (!base.is_empty()).then(|| base.to_owned());
         }
-        if !terms.is_empty() {
-            parts.push(format!("Vocabulary: {}", terms.join(", ")));
+        let mut prompt = base.to_owned();
+        if !prompt.is_empty() {
+            prompt.push('\n');
         }
-        if parts.is_empty() {
-            None
-        } else {
-            Some(parts.join("\n"))
+        prompt.push_str("Vocabulary: ");
+        for (index, term) in terms.iter().enumerate() {
+            if index != 0 {
+                prompt.push_str(", ");
+            }
+            prompt.push_str(term);
         }
+        Some(prompt)
     }
 
     /// Apply every replacement to `text` case-insensitively, whole-word, in

@@ -8,10 +8,16 @@ use std::sync::mpsc;
 use super::{
     format_command_set_from_env, parse_command_hook_timeout, parse_max_record_seconds,
     parse_min_record_seconds, session_config_from_env, session_config_with,
-    startup_provenance_line, whisper_backend_config_from_env, COMMAND_HOOK_ENV,
-    COMMAND_HOOK_TIMEOUT_ENV, DEFAULT_MAX_RECORD_S, DEFAULT_MIN_RECORD_S, FORMAT_COMMANDS_ENV,
-    INITIAL_PROMPT_ENV, LANG_ENV, MAX_RECORD_ENV, MIN_RECORD_ENV,
+    startup_provenance_line, COMMAND_HOOK_ENV, COMMAND_HOOK_TIMEOUT_ENV, DEFAULT_MAX_RECORD_S,
+    DEFAULT_MIN_RECORD_S, FORMAT_COMMANDS_ENV, MAX_RECORD_ENV, MIN_RECORD_ENV,
 };
+const LANG_ENV: &str = "VOICEPI_LANG";
+const INITIAL_PROMPT_ENV: &str = "VOICEPI_INITIAL_PROMPT";
+
+fn whisper_backend_config_from_env() -> crate::dictate::backends::whisper_local::WhisperBackendConfig
+{
+    crate::speech_backend::whisper_backend_config_with(|key| std::env::var(key).ok())
+}
 use crate::dictate::provenance::{
     ENGINE_RUST_IN_PROCESS, STT_IMPL_CLOUD_GROQ, STT_IMPL_WHISPER_CPP,
 };

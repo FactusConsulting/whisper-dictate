@@ -1,7 +1,7 @@
 //! Runtime local-vs-cloud transcribe selection for the in-process session.
 //!
 //! `stt_backend` selects `local` Whisper vs the cloud
-//! `openai`/Groq `/audio/transcriptions` endpoint. This enum wraps the two
+//! batch or live transcription endpoint. This enum wraps the two
 //! [`TranscribeBackend`] impls behind one type so the in-process Rust
 //! session constructor
 //! ([`crate::runtime::rust_session_real_backends::make_real_session_with_activity_and_settings`])
@@ -37,15 +37,12 @@ use crate::dictate::{TranscribeBackend, TranscribeError, TranscribeResult};
 pub enum ProductionTranscribeBackend<L> {
     /// Local Whisper inference (`stt_backend=local`, the default).
     Local(L),
-    /// Cloud `/audio/transcriptions` endpoint (`stt_backend=openai`).
+    /// Cloud transcription (`stt_backend=openai`).
     ///
     /// Boxed so the enum's size is dominated by the smaller `Local`
     /// variant (`CloudTranscribeBackend` carries a large HTTP config
     /// struct -- clippy's `large_enum_variant` fires otherwise).
     Cloud(Box<CloudTranscribeBackend>),
-    /// In-process Nemotron 3.5 GGUF through the NeMo-Speech.cpp C ABI.
-    #[cfg(feature = "nemotron-local")]
-    NemotronLocal(Box<super::NemotronLocalTranscribeBackend>),
 }
 
 impl<L> ProductionTranscribeBackend<L> {
@@ -81,6 +78,28 @@ impl<L> ProductionTranscribeBackend<L> {
 }
 
 impl<L: TranscribeBackend> TranscribeBackend for ProductionTranscribeBackend<L> {
+    fn start_live(
+        &self,
+        preview: std::sync::Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<(), TranscribeError> {
+        match self {
+            Self::Local(_) => Ok(()),
+            Self::Cloud(backend) => backend.start_live(preview),
+        }
+    }
+
+    fn push_live(&self, pcm: &[f32]) {
+        if let Self::Cloud(backend) = self {
+            backend.push_live(pcm);
+        }
+    }
+
+    fn cancel_live(&self) {
+        if let Self::Cloud(backend) = self {
+            backend.cancel_live();
+        }
+    }
+
     fn transcribe(
         &self,
         pcm: &[f32],
@@ -89,8 +108,6 @@ impl<L: TranscribeBackend> TranscribeBackend for ProductionTranscribeBackend<L> 
         match self {
             Self::Local(backend) => backend.transcribe(pcm, sample_rate),
             Self::Cloud(backend) => backend.transcribe(pcm, sample_rate),
-            #[cfg(feature = "nemotron-local")]
-            Self::NemotronLocal(backend) => backend.transcribe(pcm, sample_rate),
         }
     }
 
@@ -101,8 +118,6 @@ impl<L: TranscribeBackend> TranscribeBackend for ProductionTranscribeBackend<L> 
         match self {
             Self::Local(backend) => backend.apply_profile_overrides(settings),
             Self::Cloud(backend) => backend.apply_profile_overrides(settings),
-            #[cfg(feature = "nemotron-local")]
-            Self::NemotronLocal(backend) => backend.apply_profile_overrides(settings),
         }
     }
 }

@@ -133,7 +133,8 @@ fn cloud_transcribe_keeps_pre_boost_metrics_on_text_empty_and_gate_results() {
 fn hviske_suppresses_dictionary_bias_but_keeps_transcript_replacements() {
     use crate::dictionary::{Dictionary, Replacement, SessionDictionary};
     use crate::postprocess::settings_from_env_with;
-    use crate::transcribe_file::{build_cloud_backend, transcribe_path, ConfiguredBackend};
+    use crate::speech_backend::{build_cloud_backend, ConfiguredBackend};
+    use crate::transcribe_file::transcribe_path;
 
     let directory = tempfile::tempdir().unwrap();
     let wav = directory.path().join("speech.wav");
@@ -177,7 +178,7 @@ fn hviske_suppresses_dictionary_bias_but_keeps_transcript_replacements() {
             timeout_ms: 2_000,
             api_key: String::new(),
         };
-        let backend = build_cloud_backend(config, &dictionary, true, "custom")
+        let backend = build_cloud_backend(config, &dictionary, true, "custom", true)
             .unwrap()
             .with_transcription_guards(TranscriptionGuards::from_lookup(|_| None));
         let report = transcribe_path(

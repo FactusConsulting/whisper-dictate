@@ -2,33 +2,20 @@ use super::*;
 
 #[test]
 fn cloud_api_check_panic_is_reported_on_the_background_result_channel() {
-    let check = CloudApiCheck {
-        provider: "Nemotron 3.5 ASR".to_owned(),
-        base_url: "grpc.nvcf.nvidia.com:443".to_owned(),
-        model: "nvidia/nemotron-3.5-asr-streaming-0.6b".to_owned(),
-        api_key: "test-key".to_owned(),
-        language: None,
-        device: "auto".to_owned(),
-        local_only: false,
-        timeout_ms: 1_000,
-    };
-
     let result = super::cloud_api_check_result(
-        &check,
-        "Nemotron gRPC API check".to_owned(),
-        |_check| -> anyhow::Result<CloudApiCheckResult> {
-            panic!("simulated gRPC transport panic")
-        },
+        &fixture_check(),
+        "fixture operation".to_owned(),
+        |_| -> anyhow::Result<CloudApiCheckResult> { panic!("simulated transport panic") },
     );
 
     assert_eq!(result.label, "cloud API check");
-    assert_eq!(result.command, "Nemotron gRPC API check");
+    assert_eq!(result.command, "fixture operation");
     assert!(!result.success);
     assert!(result
         .error
         .as_deref()
         .is_some_and(|message| message.contains("cloud API check panicked")
-            && message.contains("simulated gRPC transport panic")));
+            && message.contains("simulated transport panic")));
 }
 
 fn fixture_check() -> CloudApiCheck {
@@ -37,9 +24,6 @@ fn fixture_check() -> CloudApiCheck {
         base_url: "http://127.0.0.1:12345".to_owned(),
         model: "fixture-model".to_owned(),
         api_key: String::new(),
-        language: None,
-        device: "auto".to_owned(),
-        local_only: false,
         timeout_ms: 1000,
     }
 }
@@ -53,8 +37,6 @@ fn cloud_check_success_and_missing_model_preserve_the_operation_and_summary() {
             model: check.model.clone(),
             model_count: 2,
             model_available: available,
-            probe_text: None,
-            probe_language: None,
         };
         let summary = expected.summary();
         let result =

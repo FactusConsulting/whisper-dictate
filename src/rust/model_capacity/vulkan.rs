@@ -1,4 +1,4 @@
-//! Physical Vulkan adapter capacity shared by the local STT backends.
+//! Physical Vulkan adapter capacity for local Whisper.
 
 use std::ffi::CStr;
 
@@ -33,15 +33,6 @@ impl Adapters {
         self
     }
 
-    #[cfg(all(test, feature = "nemotron-local", any(windows, target_os = "linux")))]
-    pub(crate) fn with_test_capacity(description: &CStr, total_mib: u32, free_mib: u32) -> Self {
-        Self(vec![Adapter {
-            description: description.into(),
-            pci_bus: None,
-            capacity: Some((total_mib, free_mib)),
-        }])
-    }
-
     /// Vulkan's per-process budget can exceed currently unused physical VRAM.
     /// When both reports identify the adapter, use the smaller value so starting
     /// a model does not rely on paging out another workload.
@@ -66,14 +57,6 @@ impl Adapters {
             .filter_map(|adapter| adapter.capacity.map(|(total, _)| total))
             .max()
             .unwrap_or(0)
-    }
-
-    #[cfg(feature = "nemotron-local")]
-    pub(crate) fn best_free_mib(&self, required_mib: u32) -> Option<u32> {
-        super::best_free_mib(
-            self.0.iter().filter_map(|adapter| adapter.capacity),
-            required_mib,
-        )
     }
 
     /// Resolve a ggml descriptor against independently queried physical
@@ -102,18 +85,6 @@ impl Adapters {
     }
 
     pub(crate) fn whisper_gpus(&self) -> Vec<SpeechGpu> {
-        #[cfg(feature = "whisper-rs-vulkan")]
-        {
-            self.registered_whisper_gpus()
-        }
-        #[cfg(not(feature = "whisper-rs-vulkan"))]
-        {
-            Vec::new()
-        }
-    }
-
-    #[cfg(feature = "whisper-rs-vulkan")]
-    fn registered_whisper_gpus(&self) -> Vec<SpeechGpu> {
         use whisper_rs::whisper_rs_sys as sys;
 
         const MAX_VULKAN_DEVICES: usize = 16; // GGML_VK_MAX_DEVICES in whisper-rs-sys 0.15
@@ -381,35 +352,6 @@ mod tests {
             adapters.capacity(c"Other adapter", None),
             Some((8192, 4096))
         );
-    }
-
-    #[cfg(feature = "nemotron-local")]
-    #[test]
-    fn capacity_uses_a_single_supported_adapter_without_pooling() {
-        let mut adapters = Adapters(vec![
-            Adapter {
-                description: c"Unsupported".into(),
-                pci_bus: None,
-                capacity: None,
-            },
-            Adapter {
-                description: c"Higher total".into(),
-                pci_bus: None,
-                capacity: Some((8192, 2048)),
-            },
-            Adapter {
-                description: c"Higher free".into(),
-                pci_bus: None,
-                capacity: Some((4096, 4096)),
-            },
-        ]);
-        assert_eq!(adapters.max_total_mib(), 8192);
-        assert_eq!(adapters.best_free_mib(4096), Some(4096));
-        assert_eq!(adapters.best_free_mib(4097), Some(2048));
-
-        adapters.0.truncate(1);
-        assert_eq!(adapters.max_total_mib(), 0);
-        assert_eq!(adapters.best_free_mib(0), None);
     }
 
     #[test]

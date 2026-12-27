@@ -9,6 +9,9 @@ fn changed_settings() -> AppSettings {
         stt_model: "whisper-large-v3".to_owned(),
         stt_base_url: "https://api.groq.com/openai/v1".to_owned(),
         stt_timeout_ms: "12345".to_owned(),
+        stt_keywords: false,
+        read_selection_hotkey: "ctrl+alt+r".to_owned(),
+        tts_voice: "cedar".to_owned(),
         device: "cuda".to_owned(),
         audio_device: "Yeti".to_owned(),
         lang: "da".to_owned(),
@@ -85,6 +88,12 @@ fn speech_page_reset_restores_only_speech_settings() {
     assert_eq!(settings.stt_model, defaults.stt_model);
     assert_eq!(settings.stt_base_url, defaults.stt_base_url);
     assert_eq!(settings.stt_timeout_ms, defaults.stt_timeout_ms);
+    assert_eq!(settings.stt_keywords, defaults.stt_keywords);
+    assert_eq!(
+        settings.read_selection_hotkey,
+        defaults.read_selection_hotkey
+    );
+    assert_eq!(settings.tts_voice, defaults.tts_voice);
     assert_eq!(settings.device, defaults.device);
     assert_eq!(settings.audio_device, defaults.audio_device);
     assert_eq!(settings.lang, defaults.lang);
@@ -123,6 +132,12 @@ fn speech_page_reset_in_simple_mode_only_touches_visible_speech_settings() {
     assert_eq!(settings.model, defaults.model);
     assert_eq!(settings.stt_provider, defaults.stt_provider);
     assert_eq!(settings.stt_model, defaults.stt_model);
+    assert_eq!(settings.stt_keywords, defaults.stt_keywords);
+    assert_eq!(
+        settings.read_selection_hotkey,
+        defaults.read_selection_hotkey
+    );
+    assert_eq!(settings.tts_voice, defaults.tts_voice);
     assert_eq!(settings.audio_device, defaults.audio_device);
     assert_eq!(settings.lang, defaults.lang);
     assert_eq!(settings.key, defaults.key);
@@ -187,7 +202,7 @@ fn cloud_api_check_after_simple_reset_targets_the_reset_providers_endpoint() {
 
     reset_tab_settings(&mut settings, Tab::Speech, SettingsMode::Simple);
     settings.stt_backend = "openai".to_owned();
-    settings.stt_model = "gpt-4o-mini-transcribe".to_owned();
+    settings.stt_model = OPENAI_STT_MODEL.to_owned();
 
     let check = crate::cloud_api::CloudApiCheck::from_settings(&settings, "sk-test-key").unwrap();
 
@@ -195,34 +210,12 @@ fn cloud_api_check_after_simple_reset_targets_the_reset_providers_endpoint() {
     assert_eq!(check.base_url, "https://api.openai.com/v1");
 }
 
-/// The base-URL exception (Custom provider has no other way to set its
-/// endpoint) applies to Reset too: a Simple-mode Custom-provider user who can
-/// see the field must have Reset actually reset it.
+/// A custom endpoint must not survive the switch to a different provider.
 #[test]
 fn speech_page_reset_in_simple_mode_still_resets_base_url_for_custom_provider() {
     let mut settings = changed_settings();
     settings.ui_settings_mode = "simple".to_owned();
     settings.stt_provider = "custom".to_owned();
-
-    reset_tab_settings(&mut settings, Tab::Speech, SettingsMode::Simple);
-
-    assert_eq!(settings.stt_base_url, AppSettings::default().stt_base_url);
-}
-
-/// Same ordering bug class as the Custom-provider case above, now for
-/// the hosted-Nemotron-multilingual-warning exception. `stt_base_url_visible`
-/// must see the model AS IT STOOD before `stt_model` gets reset a few lines
-/// earlier in `reset_tab_settings` — otherwise the warning-based exception
-/// evaluates against the just-cleared (empty) model instead of the real one,
-/// and a visibly-shown API URL row silently fails to reset.
-#[test]
-fn speech_page_reset_in_simple_mode_still_resets_base_url_for_hosted_multilingual_nemotron_warning()
-{
-    let mut settings = changed_settings();
-    settings.ui_settings_mode = "simple".to_owned();
-    settings.stt_provider = "nemotron".to_owned();
-    settings.stt_model = "nvidia/nemotron-asr-streaming".to_owned();
-    settings.stt_base_url = "grpc://grpc.nvcf.nvidia.com:443".to_owned();
 
     reset_tab_settings(&mut settings, Tab::Speech, SettingsMode::Simple);
 

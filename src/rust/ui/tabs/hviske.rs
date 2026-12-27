@@ -39,7 +39,7 @@ impl WhisperDictateApp {
         LocalModel::from_alias(&self.settings.stt_model)
     }
 
-    fn local_hviske_fits(&self, model: LocalModel) -> bool {
+    pub(super) fn local_hviske_fits(&self, model: LocalModel) -> bool {
         self.gpu_probe.is_none()
             && self
                 .hviske_gpu_total_mib
@@ -81,9 +81,16 @@ impl WhisperDictateApp {
             && self.background_task.is_none()
     }
 
-    pub(super) fn hviske_model_options(&mut self, ui: &mut egui::Ui, enabled: bool) {
+    pub(super) fn hviske_model_options(
+        &mut self,
+        ui: &mut egui::Ui,
+        enabled: bool,
+        local_only: bool,
+    ) {
         let dialog_id = ui.scope_id().with("hviske-license");
-        self.hviske_choices(ui, dialog_id, enabled, false);
+        if !local_only {
+            self.hviske_choices(ui, dialog_id, enabled, false);
+        }
         if MODELS.iter().any(|&model| self.local_hviske_fits(model)) {
             self.hviske_choices(ui, dialog_id, enabled, true);
         }
@@ -92,8 +99,12 @@ impl WhisperDictateApp {
                 .data_mut(|data| data.remove::<Selection>(dialog_id));
             return;
         }
-        let local_model = self.local_hviske_model();
-        if crate::cloud_api::is_hviske_model(&self.settings.stt_model) || local_model.is_some() {
+        let local_model = (self.settings.stt_backend == "openai")
+            .then(|| self.local_hviske_model())
+            .flatten();
+        if local_model.is_some()
+            || (!local_only && crate::cloud_api::is_hviske_model(&self.settings.stt_model))
+        {
             ui.label("");
             ui.hyperlink_to("Hviske weights: CC BY-NC 4.0 (noncommercial)", LICENSE_URL);
             ui.end_row();
@@ -140,7 +151,11 @@ impl WhisperDictateApp {
         });
         let (confirmed, cancelled) = dialog.inner;
         if confirmed {
+            if local_only {
+                self.set_cloud_provider(CloudProvider::Custom);
+            }
             self.settings.stt_model = candidate.id().to_owned();
+            self.record_nullable_selection("stt_model", candidate.id());
             let next_step = if candidate.local {
                 "Start the local GPU service, test it, then save and restart."
             } else {
@@ -159,7 +174,7 @@ impl WhisperDictateApp {
 
     fn hviske_choices(&self, ui: &mut egui::Ui, dialog_id: egui::Id, enabled: bool, local: bool) {
         ui.label(if local {
-            "Run on this PC"
+            "Hviske – Danish"
         } else {
             "Hosted or external"
         });
@@ -170,7 +185,10 @@ impl WhisperDictateApp {
                         continue;
                     }
                     let candidate = Selection { model, local };
-                    if ui.button(candidate.label()).clicked() {
+                    let selected = self.settings.stt_backend == "openai"
+                        && self.current_cloud_provider() == CloudProvider::Custom
+                        && self.settings.stt_model == candidate.id();
+                    if ui.selectable_label(selected, candidate.label()).clicked() {
                         ui.ctx()
                             .data_mut(|data| data.insert_temp(dialog_id, candidate));
                     }

@@ -4,10 +4,8 @@ use super::*;
 
 /// Convert one cloud-check attempt into the generic UI task envelope.
 ///
-/// The gRPC transport owns a short-lived Tokio runtime and can panic on a
-/// malformed response or a runtime invariant violation. Keep that panic on
-/// the result channel instead of letting the worker thread disappear (which
-/// used to surface only as the misleading receiver-disconnected message).
+/// Keep transport panics on the result channel instead of reporting only
+/// a disconnected worker.
 pub(super) fn cloud_api_check_result<F>(
     check: &CloudApiCheck,
     operation: String,

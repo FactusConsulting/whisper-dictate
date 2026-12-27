@@ -70,14 +70,11 @@ pub struct BuiltPrompt {
 /// Pure function — no IO, no env reads — so the invariants (empty ⇒
 /// empty, cap ⇒ truncated) are unit-testable in isolation.
 pub fn build_prompt(dictionary: &Dictionary, settings: &PromptSettings) -> BuiltPrompt {
-    let base = settings.base_prompt.trim();
-    let base_opt = (!base.is_empty()).then_some(base);
     let picked = dictionary.prompt_terms(settings.max_terms, settings.max_chars);
     let term_count = picked.len();
     let truncated = term_count < dictionary.terms.len();
-    let prompt = dictionary
-        .build_prompt(base_opt, settings.max_terms, settings.max_chars)
-        .unwrap_or_default();
+    let prompt =
+        Dictionary::prompt_from_terms(Some(&settings.base_prompt), &picked).unwrap_or_default();
     let length_chars = prompt.chars().count();
     BuiltPrompt {
         prompt,

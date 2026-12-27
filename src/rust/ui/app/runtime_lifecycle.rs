@@ -13,16 +13,6 @@ impl WhisperDictateApp {
             self.append_runtime_log(format!("[ui] start blocked: {message}"));
             return;
         }
-        if self.nemotron_probe_active.is_some() {
-            let message =
-                "Cannot start the runtime while the local Nemotron model test is running.";
-            self.settings_status = message.to_owned();
-            self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
-            self.last_runtime_error_from_runtime = false;
-            self.last_runtime_error = Some(message.to_owned());
-            self.append_runtime_log(format!("[ui] start blocked: {message}"));
-            return;
-        }
         if self.transcript_action_running() {
             let message = "Cannot start the runtime while a transcript action is running.";
             self.settings_status = message.to_owned();
@@ -30,9 +20,6 @@ impl WhisperDictateApp {
             self.last_runtime_error_from_runtime = false;
             self.last_runtime_error = Some(message.to_owned());
             self.append_runtime_log(format!("[ui] start blocked: {message}"));
-            return;
-        }
-        if !self.validate_nemotron_profile_language_for_runtime("start") {
             return;
         }
         self.ensure_stt_api_key_loaded_for_runtime();
@@ -53,6 +40,9 @@ impl WhisperDictateApp {
             self.append_runtime_log(format!("[ui] start blocked: {warning}"));
             return;
         }
+        let Some(command) = self.command_for_start("start") else {
+            return;
+        };
         self.cancel_hotkey_verification("normal runtime start requested");
         self.installed_hotkey = None;
         self.worker_ready = false;
@@ -63,7 +53,6 @@ impl WhisperDictateApp {
         self.active_target_process.clear();
         self.active_target_id.clear();
         self.clear_audio_meter_and_device();
-        let command = self.runtime_worker_command();
         self.append_runtime_log(format!("[ui] starting: {}", command.display()));
         if let Err(err) = self.supervisor.start(command) {
             self.pending_runtime_settings = None;
@@ -106,43 +95,6 @@ impl WhisperDictateApp {
         self.restart_runtime_inner(true);
     }
 
-    /// The Nemotron profile/language mismatch message for the snapshot that
-    /// would actually launch, or `None` when it is fine. Side-effect-free
-    /// (reads state, raises no banner, logs nothing) so it can be reused
-    /// both by the Start-button-facing gate below AND by the launch-time
-    /// auto-start precheck (`ui/autostart.rs`), which needs the same
-    /// diagnostic WITHOUT the banner a manual Start would raise.
-    ///
-    /// Start/restart launches `runtime_worker_command`, whose base values
-    /// come from the persisted config rather than the still-editable form.
-    /// Validate that exact snapshot so an unsaved picker edit cannot block
-    /// a runtime that would launch with the last saved, valid settings.
-    pub(in crate::ui) fn nemotron_profile_language_error(&self) -> Option<String> {
-        let effective_settings = self.runtime_worker_command().runtime.settings().clone();
-        if effective_settings.stt_backend != "openai" {
-            return None;
-        }
-        effective_settings
-            .validate_nemotron_profile_language()
-            .err()
-            .map(|err| err.to_string())
-    }
-
-    pub(in crate::ui) fn validate_nemotron_profile_language_for_runtime(
-        &mut self,
-        operation: &str,
-    ) -> bool {
-        let Some(message) = self.nemotron_profile_language_error() else {
-            return true;
-        };
-        self.settings_status = message.clone();
-        self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
-        self.last_runtime_error_from_runtime = false;
-        self.last_runtime_error = Some(message.clone());
-        self.append_runtime_log(format!("[ui] {operation} blocked: {message}"));
-        false
-    }
-
     fn restart_runtime_inner(&mut self, credential_restart: bool) {
         if self.transcript_action_running() {
             let message = "Cannot restart the runtime while a transcript action is running.";
@@ -151,9 +103,6 @@ impl WhisperDictateApp {
             self.last_runtime_error_from_runtime = false;
             self.last_runtime_error = Some(message.to_owned());
             self.append_runtime_log(format!("[ui] restart blocked: {message}"));
-            return;
-        }
-        if !self.validate_nemotron_profile_language_for_runtime("restart") {
             return;
         }
         self.ensure_stt_api_key_loaded_for_runtime();
@@ -181,7 +130,9 @@ impl WhisperDictateApp {
             self.append_runtime_log(format!("[ui] restart blocked: {status}"));
             return;
         }
-        let command = self.runtime_worker_command();
+        let Some(command) = self.command_for_start("restart") else {
+            return;
+        };
         self.installed_hotkey = None;
         self.worker_ready = false;
         self.last_injection_failed = false;
@@ -205,20 +156,36 @@ impl WhisperDictateApp {
         self.runtime_state = self.supervisor.state();
     }
 
-    pub(in crate::ui) fn saved_worker_base_command(&self) -> WorkerCommand {
-        let mut command = default_worker_command();
-        // Like the native session, prefer an explicitly persisted provider.
-        // Pending form edits must not change the effective Start route.
-        let provider = config::load_explicit_stt_provider()
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| self.saved_settings.stt_provider.clone());
-        command.runtime.set_stt_provider(provider);
-        command
+    fn command_for_start(&mut self, operation: &str) -> Option<WorkerCommand> {
+        match self.runtime_worker_command() {
+            Ok(command) => Some(command),
+            Err(error) => {
+                let message = format!("Cannot read speech configuration: {error}");
+                self.settings_status = message.clone();
+                self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
+                self.last_runtime_error_from_runtime = false;
+                self.last_runtime_error = Some(message.clone());
+                self.append_runtime_log(format!("[ui] {operation} blocked: {message}"));
+                None
+            }
+        }
     }
 
-    pub(in crate::ui) fn worker_command(&self) -> WorkerCommand {
-        let mut command = self.saved_worker_base_command();
+    pub(in crate::ui) fn saved_worker_base_command(&self) -> Result<WorkerCommand> {
+        // A malformed or unsupported persisted provider must not be replaced
+        // by the default provider, which owns a different credential.
+        let provider = config::load_explicit_stt_provider()?
+            .unwrap_or_else(|| self.saved_settings.stt_provider.clone());
+        let mut command = default_worker_command();
+        command.runtime.set_stt_provider(provider);
+        Ok(command)
+    }
+
+    pub(in crate::ui) fn runtime_worker_command(&self) -> Result<WorkerCommand> {
+        if crate::diag::trace_enabled() {
+            crate::diag::log!("[ui/trace] building isolated native runtime settings snapshot");
+        }
+        let mut command = self.saved_worker_base_command()?;
         if let Some(xkb_layout) = effective_xkb_layout(&self.settings) {
             command
                 .runtime
@@ -301,14 +268,7 @@ impl WhisperDictateApp {
             &self.settings.stt_backend,
             &self.settings.stt_base_url,
         );
-        command
-    }
-
-    pub(in crate::ui) fn runtime_worker_command(&self) -> WorkerCommand {
-        if crate::diag::trace_enabled() {
-            crate::diag::log!("[ui/trace] building isolated native runtime settings snapshot");
-        }
-        self.worker_command()
+        Ok(command)
     }
 
     pub(in crate::ui) fn transcript_action_running(&self) -> bool {

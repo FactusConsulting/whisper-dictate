@@ -33,14 +33,6 @@ fn effective_selection(runtime: &RuntimeSettingsSnapshot) -> Selection {
                 Selection::UnknownLocal
             };
         }
-        if crate::cloud_api::is_nemotron_provider(provider)
-            && crate::cloud_api::is_nemotron_in_process_endpoint(&settings.stt_base_url)
-        {
-            return Selection::Target(LocalGpuTarget::Nemotron {
-                model: settings.stt_model.clone(),
-                device: settings.device.clone(),
-            });
-        }
         return Selection::Hosted;
     }
 
@@ -324,9 +316,12 @@ impl WhisperDictateApp {
 
         let now = Instant::now();
         if self.gpu_start.refresh_at.is_none_or(|at| now >= at) {
-            let command = self.saved_worker_base_command();
-            self.gpu_start
-                .set_selection(effective_selection(&command.runtime));
+            let selection = self
+                .saved_worker_base_command()
+                .map_or(Selection::UnknownLocal, |command| {
+                    effective_selection(&command.runtime)
+                });
+            self.gpu_start.set_selection(selection);
             self.gpu_start.refresh_at = Some(now + REFRESH_INTERVAL);
         }
         if let Some(at) = self.gpu_start.refresh_at {
@@ -368,7 +363,6 @@ impl WhisperDictateApp {
         min_size: egui::Vec2,
     ) -> egui::Response {
         let enabled = self.runtime_state == RuntimeState::Stopped
-            && self.nemotron_probe_active.is_none()
             && !self
                 .gpu_start_status()
                 .is_some_and(GpuStartStatus::blocks_start);

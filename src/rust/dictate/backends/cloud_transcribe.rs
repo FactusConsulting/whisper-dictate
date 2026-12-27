@@ -1,33 +1,21 @@
-//! Cloud (OpenAI-compatible / Groq) [`TranscribeBackend`] for the
-//! in-process Rust dictation session.
-//!
-//! A `DictateSession` can run `stt_backend=openai` against a cloud
-//! `/audio/transcriptions` endpoint: this backend encodes the captured
-//! 16 kHz mono PCM to an in-memory WAV and POSTs it via
-//! [`crate::cloud_api::cloud_transcribe`], so cloud STT needs **no local
-//! model or GPU** -- reading the same `VOICEPI_STT_*` settings the worker
-//! command exports.
-//! The on-this-PC Hviske aliases use the same WAV encoder but route to a
-//! fixed CUDA loopback service instead of the hosted multipart API.
-//!
-//! Stock (no cargo feature): `cloud_api` (ureq) + `hound` (WAV) are both
-//! unconditional deps, so this compiles and is unit-tested on every build.
-//! The feature-gated `make_real_session_with_activity_and_settings`
-//! selection (cloud vs local) is a separate step; this module is the
-//! reusable, testable primitive.
+//! In-process dictation via live OpenAI sessions or a single WAV request to
+//! an OpenAI-compatible endpoint. Local Hviske uses a fixed loopback service.
 
 use std::io::Cursor;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-#[cfg(test)]
-use super::hallucination::max_chars_per_second_from_env;
 use super::hallucination::{is_hallucination, speech_rate_exceeded, TranscriptionGuards};
 use super::profile_overrides::ProfileOverrideSlots;
 use crate::cloud_api::hviske_local::{self, LocalModel};
 use crate::cloud_api::{
-    cloud_transcribe_for_provider, CloudTranscriptionRequest, CloudTranscriptionResult,
+    cloud_transcribe_for_provider, uses_openai_hints, validate_transcription_model,
+    CloudTranscriptionRequest, CloudTranscriptionResult, DEFAULT_OPENAI_BASE_URL,
+    OPENAI_LIVE_MODEL, OPENAI_MODEL,
 };
 use crate::dictate::{TranscribeBackend, TranscribeError, TranscribeResult};
+use crate::live::LiveSession;
 
 /// `settings_schema.json` env keys for the cloud STT backend.
 pub const STT_BACKEND_ENV: &str = "VOICEPI_STT_BACKEND";
@@ -42,174 +30,8 @@ pub const INITIAL_PROMPT_ENV: &str = "VOICEPI_INITIAL_PROMPT";
 /// `stt_backend` value that selects this cloud backend.
 pub const STT_BACKEND_CLOUD: &str = "openai";
 
-const DEFAULT_STT_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_STT_TIMEOUT_MS: u64 = 30_000;
 const STT_TIMEOUT_MIN_MS: u64 = 100;
-/// NVIDIA's English-only Nemotron profile.
-pub const NEMOTRON_ENGLISH_MODEL: &str = "nvidia/nemotron-speech-streaming-en-0.6b";
-/// NVIDIA's multilingual Nemotron 3.5 profile. It is the default because it
-/// is the profile that supports automatic language identification.
-pub const NEMOTRON_MULTI_MODEL: &str = "nvidia/nemotron-3.5-asr-streaming-0.6b";
-/// Backwards-compatible name retained for callers that used the original
-/// multilingual Nemotron constant.
-pub const NEMOTRON_MODEL: &str = NEMOTRON_MULTI_MODEL;
-
-/// BCP-47 locales advertised by NVIDIA's Nemotron 3.5 `type=multi` profile.
-///
-/// Keep this list at the backend boundary so config validation, the Settings
-/// picker, and the gRPC wire adapter cannot silently drift apart. The UI uses
-/// the compact language part (`da`, `en`, ...) for its shared settings schema;
-/// the gRPC adapter expands those values to the regional locale below.
-pub const NEMOTRON_MULTI_LANGUAGE_LOCALES: &[&str] = &[
-    "ar-AR", "bg-BG", "zh-CN", "hr-HR", "cs-CZ", "da-DK", "nl-NL", "en-GB", "en-US", "et-EE",
-    "fi-FI", "fr-CA", "fr-FR", "de-DE", "el-GR", "he-IL", "hi-IN", "hu-HU", "it-IT", "ja-JP",
-    "ko-KR", "lv-LV", "lt-LT", "mt-MT", "nb-NO", "nn-NO", "pl-PL", "pt-BR", "pt-PT", "ro-RO",
-    "ru-RU", "sk-SK", "sl-SI", "es-ES", "es-US", "sv-SE", "th-TH", "tr-TR", "uk-UA", "vi-VN",
-];
-
-pub fn is_nemotron_config(config: &CloudTranscribeConfig) -> bool {
-    is_nemotron_model_alias(&config.model)
-}
-
-/// Recognize the model ids emitted by the UI, older settings, and local Riva
-/// servers. Keep this separate from provider detection: a custom
-/// OpenAI-compatible endpoint may use an arbitrary model id and must not be
-/// sent Riva protobuf traffic merely because its text happens to contain
-/// "nemotron".
-pub fn is_nemotron_model_alias(model: &str) -> bool {
-    let model = nemotron_model_name(model);
-    matches!(
-        model.as_str(),
-        "nemotron-asr-streaming"
-            | "nvidia/nemotron-asr-streaming"
-            | "nemotron-3.5-asr-streaming-0.6b"
-            | "nvidia/nemotron-3.5-asr-streaming-0.6b"
-            | "nemotron-speech-streaming-en-0.6b"
-            | "nvidia/nemotron-speech-streaming-en-0.6b"
-    )
-}
-
-/// Whether `model` names NVIDIA's English-only Nemotron deployment profile.
-///
-/// Keep this narrower than [`is_nemotron_model_alias`]: the multilingual
-/// profile is the one that can honour the UI's Auto language setting, while
-/// the English profile needs an explicit English locale.
-pub fn is_nemotron_english_model(model: &str) -> bool {
-    let model = nemotron_model_name(model);
-    matches!(
-        model.as_str(),
-        "nemotron-speech-streaming-en-0.6b" | "nvidia/nemotron-speech-streaming-en-0.6b"
-    )
-}
-
-fn nemotron_model_name(model: &str) -> String {
-    let trimmed = model.trim();
-    // Settings files can travel between Windows and Unix hosts, so recognize
-    // both path separators rather than relying on the current platform's
-    // `Path::file_name` rules.
-    let name = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(trimmed)
-        .to_ascii_lowercase();
-    let name = name.strip_suffix(".gguf").unwrap_or(&name);
-    // Official local checkpoints append their quantization after the model
-    // profile (`…-0.6b.q8_0.gguf`), which must not change the profile.
-    name.split_once(".q")
-        .map_or(name, |(profile, _)| profile)
-        .to_owned()
-}
-
-/// Whether `model` selects Nemotron's multilingual profile. The generic
-/// `nemotron-asr-streaming` alias is treated as multilingual because it is
-/// the only profile that can honour Auto language detection in a deployment
-/// selected by the user.
-pub fn is_nemotron_multilingual_model(model: &str) -> bool {
-    is_nemotron_model_alias(model) && !is_nemotron_english_model(model)
-}
-
-/// Validate a language hint against the 40-locale Nemotron multilingual
-/// profile. Empty/Auto values are valid and mean automatic language detection;
-/// the legacy `multi` sentinel is accepted for compatibility and normalized
-/// to Auto before it reaches the gRPC service.
-pub fn is_nemotron_supported_language_hint(language: &str) -> bool {
-    let normalized = language.trim().replace('_', "-");
-    if normalized.is_empty()
-        || normalized.eq_ignore_ascii_case("auto")
-        || normalized.eq_ignore_ascii_case("multi")
-    {
-        return true;
-    }
-    let normalized = normalized.to_ascii_lowercase();
-    if NEMOTRON_MULTI_LANGUAGE_LOCALES
-        .iter()
-        .any(|locale| locale.eq_ignore_ascii_case(&normalized))
-    {
-        return true;
-    }
-    // The persisted UI schema intentionally stores compact ISO-639-1 values.
-    // Accept `da`/`en` etc. when at least one supported regional locale exists,
-    // but reject unknown regions such as `en-AU`.
-    !normalized.contains('-')
-        && NEMOTRON_MULTI_LANGUAGE_LOCALES.iter().any(|locale| {
-            locale
-                .split_once('-')
-                .is_some_and(|(language, _)| language.eq_ignore_ascii_case(&normalized))
-        })
-}
-
-/// Return whether a language hint is an English language code or locale.
-///
-/// Nemotron's English profile accepts compact `en` plus BCP-47-style English
-/// locales such as `en-US` (and the underscore spelling used by older config
-/// files, `en_US`). Do not use a prefix check here: values like `english` or
-/// `enochian` are not service language codes and must be normalized/rejected.
-pub fn is_english_language_hint(language: &str) -> bool {
-    let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
-    let parts = normalized.split('-').collect::<Vec<_>>();
-    if parts.first() != Some(&"en") {
-        return false;
-    }
-    if parts.len() == 1 {
-        return true;
-    }
-
-    // A locale may carry an optional four-letter script before its region.
-    let region_index = if parts.get(1).is_some_and(|part| {
-        part.len() == 4
-            && part
-                .chars()
-                .all(|character| character.is_ascii_alphabetic())
-    }) {
-        2
-    } else {
-        1
-    };
-    let Some(region) = parts.get(region_index) else {
-        return false;
-    };
-    let valid_region = (region.len() == 2
-        && region
-            .chars()
-            .all(|character| character.is_ascii_alphabetic()))
-        || (region.len() == 3 && region.chars().all(|character| character.is_ascii_digit()));
-    valid_region
-        && parts[region_index + 1..].iter().all(|part| {
-            !part.is_empty()
-                && part.len() <= 8
-                && part
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric())
-        })
-}
-
-/// Return true when an English Nemotron profile would receive a language hint
-/// it cannot honour. Empty and `auto` are the UI's automatic-language values;
-/// those are valid only with the multilingual profile. Other non-English
-/// hints are invalid for the English-only deployment as well.
-pub fn nemotron_english_profile_requires_language(model: &str, language: &str) -> bool {
-    is_nemotron_english_model(model) && !is_english_language_hint(language)
-}
 
 /// Resolved cloud-STT settings. Mirrors the fields
 /// [`crate::cloud_api::cloud_transcribe`] consumes.
@@ -251,8 +73,8 @@ impl CloudTranscribeConfig {
             .filter(|v| v.is_finite())
             .map(|v| (v.trunc().max(0.0) as u64).max(STT_TIMEOUT_MIN_MS))
             .unwrap_or(DEFAULT_STT_TIMEOUT_MS);
-        let model = get(STT_MODEL_ENV).unwrap_or_default();
-        if let Some(local_model) = LocalModel::from_alias(&model) {
+        let model = lookup(STT_MODEL_ENV);
+        if let Some(local_model) = model.as_deref().and_then(LocalModel::from_alias) {
             return Self {
                 base_url: hviske_local::BASE_URL.to_owned(),
                 api_key: String::new(),
@@ -262,13 +84,12 @@ impl CloudTranscribeConfig {
                 prompt: None,
             };
         }
-        let base_url = get(STT_BASE_URL_ENV).unwrap_or_else(|| DEFAULT_STT_BASE_URL.to_owned());
-        let api_key = if provider.trim().eq_ignore_ascii_case("nemotron")
-            || is_nemotron_model_alias(&model)
-        {
-            get("VOICEPI_STT_API_KEY").unwrap_or_default()
-        } else {
-            crate::cloud_api::resolve_api_key_with("", &base_url, &lookup)
+        let base_url = get(STT_BASE_URL_ENV).unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_owned());
+        let api_key = crate::cloud_api::resolve_api_key_with("", &base_url, &lookup);
+        let model = match model {
+            Some(model) => model.trim().to_owned(),
+            None if uses_openai_hints(provider, &base_url, OPENAI_MODEL) => OPENAI_MODEL.to_owned(),
+            None => String::new(),
         };
         Self {
             base_url,
@@ -290,22 +111,8 @@ pub fn cloud_backend_requested_from_env() -> bool {
         .unwrap_or(false)
 }
 
-/// Build a [`CloudTranscribeBackend`] from `config`, enforcing the
-/// local-only privacy lock FIRST.
-///
-/// Under `local_only`, a remote
-/// (`openai`/Groq) STT backend is refused so microphone audio never
-/// leaves the machine -- EXCEPT when the configured `base_url` is a
-/// loopback endpoint. On-this-PC Hviske ignores that setting and requires a
-/// successful health check at its fixed loopback address before starting.
-///
-/// Returns the human-readable rejection message on a blocked backend so
-/// [`crate::runtime::rust_session_real_backends::make_real_session_with_activity_and_settings`]
-/// can surface it on the runtime event channel and refuse to start (never
-/// silently dictating to a remote endpoint). `local_only`
-/// is passed in (rather than read here) so the gate is unit-testable
-/// without touching process env / `settings.json`; the production caller
-/// supplies [`crate::whisper::model_manager::is_local_only`].
+/// Reject remote transcription under local-only policy. Local Hviske uses
+/// a fixed loopback service and requires successful CUDA readiness checks.
 pub fn cloud_backend_local_only_checked(
     local_only: bool,
     config: CloudTranscribeConfig,
@@ -315,11 +122,7 @@ pub fn cloud_backend_local_only_checked(
 
 /// Build a cloud backend while preserving the caller's selected provider.
 ///
-/// The provider is deliberately carried separately from the model: a custom
-/// OpenAI-compatible server may use the Nemotron model id without speaking
-/// Riva gRPC, and routing based on the model alone would send it protobuf
-/// traffic. An empty provider keeps the legacy model-alias inference used by
-/// older CLI callers that do not have a provider setting available.
+/// A model name alone never authorizes a connection to OpenAI Realtime.
 pub fn cloud_backend_local_only_checked_with_provider(
     local_only: bool,
     config: CloudTranscribeConfig,
@@ -329,7 +132,7 @@ pub fn cloud_backend_local_only_checked_with_provider(
         hviske_local::require_custom_provider(provider).map_err(|e| format!("{e:#}"))?;
         hviske_local::ensure_ready(model).map_err(|e| format!("{e:#}"))?;
         let mut backend = CloudTranscribeBackend::new_with_provider(config, provider);
-        backend.hviske_ready = true;
+        backend.route = ApiRoute::LocalHviske { ready: true };
         return Ok(backend);
     }
     crate::privacy::assert_local_backend(
@@ -339,6 +142,8 @@ pub fn cloud_backend_local_only_checked_with_provider(
         Some(&config.base_url),
     )
     .map_err(|e| format!("{e:#}"))?;
+    validate_transcription_model(provider, &config.base_url, &config.model)
+        .map_err(|e| e.to_string())?;
     Ok(CloudTranscribeBackend::new_with_provider(config, provider))
 }
 
@@ -347,18 +152,22 @@ pub fn cloud_backend_local_only_checked_with_provider(
 /// endpoint accepts. Samples are clamped to [-1.0, 1.0] before scaling to
 /// avoid `i16` wrap on out-of-range input.
 pub fn encode_wav_mono_16bit(pcm: &[f32], sample_rate: u32) -> Result<Vec<u8>, String> {
+    encode_wav_with_gain(pcm, sample_rate, 1.0)
+}
+
+fn encode_wav_with_gain(pcm: &[f32], sample_rate: u32, gain: f32) -> Result<Vec<u8>, String> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate,
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut cursor = Cursor::new(Vec::<u8>::new());
+    let mut cursor = Cursor::new(Vec::with_capacity(44 + pcm.len() * 2));
     {
         let mut writer =
             hound::WavWriter::new(&mut cursor, spec).map_err(|e| format!("wav writer: {e}"))?;
         for &sample in pcm {
-            let scaled = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+            let scaled = ((sample * gain).clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
             writer
                 .write_sample(scaled)
                 .map_err(|e| format!("wav sample: {e}"))?;
@@ -370,77 +179,27 @@ pub fn encode_wav_mono_16bit(pcm: &[f32], sample_rate: u32) -> Result<Vec<u8>, S
     Ok(cursor.into_inner())
 }
 
-/// Map a cloud `/audio/transcriptions` response onto the session's
-/// [`TranscribeResult`], applying the whole-text hallucination blacklist.
-///
-/// Split out of [`CloudTranscribeBackend::transcribe`] so the mapping
-/// especially the `is_hallucination` assignment — is hermetically testable
-/// without a live endpoint (the transcribe method's only untestable part
-/// is the `cloud_transcribe` network call).
-///
-/// Runs the whole-text hallucination gate, so the cloud
-/// `stt_backend=openai` path filters `"tak"` / `"thank you"`-family credits
-/// identically to local Whisper. The text is trimmed first: the endpoint
-/// may return surrounding whitespace and the blacklist match rstrips only,
-/// so a leading space would otherwise defeat it — mirroring the local
-/// path's `normalize_whitespace` pre-step.
-///
-/// Pass in the provider and accelerator labels after the transport returns:
-/// hosted responses do not reveal their accelerator, while verified local
-/// Hviske responses prove the service used CUDA.
-///
-/// `requested_language` is the language the request ASKED the endpoint to
-/// transcribe in; see the `language` resolution below for why the result has
-/// to fall back to it.
-#[cfg(test)]
-fn map_cloud_result(
-    result: CloudTranscriptionResult,
-    latency_ms: u64,
-    pcm_len: usize,
-    sample_rate: u32,
-    stt_impl: &str,
-    requested_language: Option<&str>,
-) -> TranscribeResult {
-    map_cloud_result_with_max_cps(
-        result,
-        latency_ms,
-        pcm_len,
-        sample_rate,
-        (stt_impl, crate::whisper::Accel::Unknown.as_str()),
-        requested_language,
-        max_chars_per_second_from_env(),
-    )
-}
-
+/// Both transports apply the same speech-rate guard and credit blacklist.
 fn map_cloud_result_with_max_cps(
     result: CloudTranscriptionResult,
     latency_ms: u64,
-    pcm_len: usize,
-    sample_rate: u32,
+    duration_s: f64,
     (stt_impl, stt_accel): (&str, &str),
     requested_language: Option<&str>,
     max_chars_per_second: f64,
 ) -> TranscribeResult {
-    let duration_s = pcm_len as f64 / f64::from(sample_rate.max(1));
-    // Impossible-speech-rate hallucination guard: a transcript produced
-    // far faster than real speech is blanked, so it surfaces as an `empty`
-    // no-text event rather than injecting a hallucinated wall of text.
-    let text = if speech_rate_exceeded(&result.text, duration_s, max_chars_per_second) {
-        String::new()
-    } else {
-        result.text
-    };
-    let hallucinated = is_hallucination(text.trim());
-    // Language reported for this utterance, in order: what the endpoint said,
-    // else the language we ASKED it to transcribe in (the profile / config
-    // hint `effective_language` resolved). The
-    // standard `json` response format usually omits `language`, and an empty
-    // value makes the post-processor keep its own configured `lang` — so a
-    // profile that switched STT to `en` while the saved config says `da`
-    // would still get a Danish cleanup prompt for an English transcript.
-    // Mirrors the local backend, which reports `effective_language` directly.
-    // Stays empty only when auto-detect ran AND the response said nothing,
-    // which is the honest "unknown".
+    let mut text = result.text;
+    text.truncate(text.trim_end().len());
+    let prefix = text.len() - text.trim_start().len();
+    if prefix != 0 {
+        text.drain(..prefix);
+    }
+    if speech_rate_exceeded(&text, duration_s, max_chars_per_second) {
+        text.clear();
+    }
+    let hallucinated = is_hallucination(&text);
+    // If the server omits detection, preserve the effective request hint
+    // so post-processing uses this utterance's profile, not a stale default.
     let language = result
         .language
         .map(|l| l.trim().to_owned())
@@ -460,29 +219,60 @@ fn map_cloud_result_with_max_cps(
         gate: None,
         stt_impl: stt_impl.to_owned(),
         stt_accel: stt_accel.to_owned(),
-        // Cloud STT does not surface a distinct raw_text or a
-        // language probability -- both fields fall through to the
-        // session's own fallback (raw_text <- source_text at event
-        // build time; language_probability omitted from the payload
-        // when 0.0). metrics-schema follow-up.
         ..Default::default()
     }
 }
 
-/// Cloud STT backend. Holds a resolved [`CloudTranscribeConfig`] snapshot
-/// (stamped at construction, like the session's other settings today), plus an
-/// optional live-reloading STT prompt.
+/// Live requests must report the hints sent at press time, not a later
+/// dictionary or profile snapshot taken when the recording ends.
+struct LiveUtterance {
+    session: LiveSession,
+    language: Option<String>,
+    terms: Vec<String>,
+}
+
+struct DecodedUtterance {
+    result: CloudTranscriptionResult,
+    language: Option<String>,
+    terms: Vec<String>,
+}
+
+/// Resolve the API transport and prompt contract once, not for each audio frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ApiRoute {
+    LocalHviske { ready: bool },
+    HostedHviske,
+    OpenAiLive,
+    OpenAiBatch,
+    Compatible,
+}
+
+impl ApiRoute {
+    fn resolve(config: &CloudTranscribeConfig, provider: &str) -> Self {
+        let model = config.model.trim();
+        if model == OPENAI_LIVE_MODEL {
+            Self::OpenAiLive
+        } else if uses_openai_hints(provider, &config.base_url, model) {
+            Self::OpenAiBatch
+        } else if LocalModel::from_alias(model).is_some() {
+            Self::LocalHviske { ready: false }
+        } else if crate::cloud_api::is_hviske_model(model) {
+            Self::HostedHviske
+        } else {
+            Self::Compatible
+        }
+    }
+}
+
 pub struct CloudTranscribeBackend {
     config: CloudTranscribeConfig,
     provider: String,
-    nemotron_mode: bool,
-    hviske_ready: bool,
-    /// Per-utterance profile overrides, live-reloading prompt and
-    /// session-bound guards -- see [`ProfileOverrideSlots`] for the
-    /// contract. The reloading prompt treats `config.prompt` as the BASE
-    /// prompt and re-folds the live dictionary terms into it on every
-    /// `transcribe`.
+    route: ApiRoute,
     overrides: ProfileOverrideSlots,
+    static_terms: Vec<String>,
+    keywords: bool,
+    runtime_active: Option<Arc<AtomicBool>>,
+    live: Mutex<Option<LiveUtterance>>,
 }
 
 impl CloudTranscribeBackend {
@@ -490,36 +280,39 @@ impl CloudTranscribeBackend {
         Self::new_with_provider(config, "")
     }
 
-    /// Construct a backend for NVIDIA Nemotron ASR. The selected local NIM
-    /// deployment profile (English `type=en-US` or multilingual `type=multi`)
-    /// is represented by `config.model`; the provider-neutral runtime keeps
-    /// Auto as `None`, and the Riva adapter sends the current wire value
-    /// `language_code=auto`. Hosted Riva uses the same request contract.
-    pub fn new_nemotron(config: CloudTranscribeConfig) -> Self {
-        Self::new_with_provider(config, "nemotron")
-    }
-
-    /// Construct a backend with the selected cloud provider attached.
-    ///
-    /// An explicit provider is authoritative. Only legacy callers that pass
-    /// an empty provider retain model-alias inference for Nemotron.
     pub fn new_with_provider(config: CloudTranscribeConfig, provider: &str) -> Self {
-        let provider = provider.trim().to_owned();
-        let nemotron_mode = crate::cloud_api::is_nemotron_provider(&provider)
-            || (provider.is_empty() && is_nemotron_config(&config));
         Self {
+            route: ApiRoute::resolve(&config, provider.trim()),
             config,
-            provider,
-            nemotron_mode,
-            hviske_ready: false,
+            provider: provider.trim().to_owned(),
+            static_terms: Vec::new(),
+            keywords: true,
+            runtime_active: None,
+            live: Mutex::new(None),
             overrides: ProfileOverrideSlots::new(
                 "cloud STT backend model is stamped at construction",
             ),
         }
     }
 
+    /// Terms already selected within the session's dictionary budgets.
+    /// The configured prompt must contain only the user's free context.
+    pub fn with_static_prompt_terms(mut self, terms: Vec<String>) -> Self {
+        self.static_terms = terms;
+        self
+    }
+
+    pub fn with_keywords(mut self, enabled: bool) -> Self {
+        self.keywords = enabled;
+        self
+    }
+
+    pub fn with_runtime_activity(mut self, active: Arc<AtomicBool>) -> Self {
+        self.runtime_active = Some(active);
+        self
+    }
+
     /// Bind speech-gate and rate-limit settings to this in-process session.
-    #[cfg(any(test, native_session))]
     pub(crate) fn with_transcription_guards(self, guards: TranscriptionGuards) -> Self {
         self.overrides.set_guards(guards);
         self
@@ -529,12 +322,7 @@ impl CloudTranscribeBackend {
         self.overrides.guards()
     }
 
-    /// Attach a live-reloading STT prompt: `config.prompt` is treated as the
-    /// BASE prompt and the dictionary terms are re-folded into it on each
-    /// `transcribe`, under `precedence` (matching the session wiring:
-    /// `EnvFirst` for `simulate-session`, `ConfigFirst` for the live worker).
-    /// The caller must NOT pre-fold the terms into `config.prompt` -- pass the
-    /// raw `VOICEPI_INITIAL_PROMPT` base so the terms can be re-folded live.
+    /// Refresh the vocabulary per utterance. Keep the configured prompt separate.
     pub fn with_reloading_prompt(
         mut self,
         precedence: crate::dictionary::ReloadPrecedence,
@@ -557,55 +345,75 @@ impl CloudTranscribeBackend {
         self
     }
 
-    /// The effective STT prompt for this utterance. Order of precedence
-    /// (highest first): profile override, reload-prompt
-    /// fold, fixed config prompt.
     fn effective_prompt(&self) -> (Option<String>, Vec<String>) {
-        self.overrides.prompt(self.config.prompt.as_deref(), &[])
-    }
-
-    /// Language hint that will apply to the NEXT utterance: a supplied
-    /// profile override (explicit Auto included) wins over the config hint.
-    /// Blank strings and the persisted `auto` sentinel are treated as
-    /// "auto detect" and collapsed to `None` for the provider-neutral
-    /// runtime boundary; the Nemotron gRPC adapter turns that `None` into
-    /// the wire value `language_code=auto`.
-    fn effective_language(&self) -> Option<String> {
-        let language = self
-            .overrides
-            .language_or(self.config.language.clone())
-            .map(|s| s.trim().to_owned())
-            .filter(|s| {
-                !s.is_empty()
-                    && !s.eq_ignore_ascii_case("auto")
-                    // Older settings and callers used `multi` as a Nemotron
-                    // deployment selector. It must never become Riva's
-                    // request language_code (the service rejects it).
-                    && !(self.nemotron_mode && s.eq_ignore_ascii_case("multi"))
-            });
-        if self.nemotron_mode && is_nemotron_english_model(&self.config.model) {
-            // The English-only deployment cannot honour a per-window profile
-            // override such as `lang=da`. Normalize both the request and the
-            // result-language fallback here, before either reaches the cloud
-            // adapter or the post-processor. Auto/blank legacy values are also
-            // forced to English instead of producing the service's invalid
-            // automatic-language request.
-            return Some(match language {
-                Some(value) if is_english_language_hint(&value) => value,
-                _ => "en".to_owned(),
-            });
+        let base = self.config.prompt.as_deref();
+        match self.route {
+            ApiRoute::LocalHviske { .. } | ApiRoute::HostedHviske => (None, Vec::new()),
+            ApiRoute::OpenAiLive | ApiRoute::OpenAiBatch => {
+                self.overrides
+                    .prompt_parts(base, &self.static_terms, self.keywords)
+            }
+            ApiRoute::Compatible => self.overrides.prompt(base, &self.static_terms),
         }
-        language
     }
 
     fn request_language(&self) -> Option<String> {
-        // Nemotron's multilingual profile is selected at deployment time;
-        // automatic language detection is represented by the `auto` request
-        // language (the current NIM contract), not by the `multi` deployment
-        // tag. English-only profiles are normalized to `en` by
-        // `effective_language`, including profile overrides and legacy Auto
-        // values.
-        self.effective_language()
+        self.overrides
+            .language_or(self.config.language.clone())
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("auto"))
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.route == ApiRoute::OpenAiLive
+    }
+
+    fn finish_live(&self) -> anyhow::Result<DecodedUtterance> {
+        let utterance = self
+            .live
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                "{OPENAI_LIVE_MODEL} requires an active recording; use {OPENAI_MODEL} for files"
+            )
+            })?;
+        let text = utterance.session.finish()?;
+        Ok(DecodedUtterance {
+            result: CloudTranscriptionResult {
+                text,
+                language: None,
+            },
+            language: utterance.language,
+            terms: utterance.terms,
+        })
+    }
+
+    fn upload(
+        &self,
+        audio: &crate::audio_dsp::GatedAudio<'_>,
+        sample_rate: u32,
+    ) -> anyhow::Result<DecodedUtterance> {
+        let wav = encode_wav_with_gain(audio.trimmed, sample_rate, audio.metrics.gain as f32)
+            .map_err(|error| anyhow::anyhow!("wav encode failed: {error}"))?;
+        let (prompt, terms) = self.effective_prompt();
+        let language = self.request_language();
+        let request = CloudTranscriptionRequest::new(
+            &self.config.base_url,
+            &self.config.api_key,
+            &self.config.model,
+            &wav,
+            language.as_deref(),
+            prompt.as_deref(),
+            self.config.timeout_ms,
+        )
+        .with_keywords(&terms);
+        Ok(DecodedUtterance {
+            result: cloud_transcribe_for_provider(&self.provider, request)?,
+            language,
+            terms,
+        })
     }
 
     /// Read-only view of the resolved config (tests / diagnostics).
@@ -615,7 +423,7 @@ impl CloudTranscribeBackend {
 
     #[cfg(native_session)]
     pub(crate) fn startup_accel(&self) -> &'static str {
-        if self.hviske_ready {
+        if matches!(self.route, ApiRoute::LocalHviske { ready: true }) {
             hviske_local::DEVICE
         } else {
             crate::whisper::Accel::Unknown.as_str()
@@ -623,10 +431,8 @@ impl CloudTranscribeBackend {
     }
 
     pub fn stt_impl(&self) -> &'static str {
-        if self.hviske_ready {
+        if matches!(self.route, ApiRoute::LocalHviske { ready: true }) {
             crate::dictate::provenance::STT_IMPL_HVISKE_LOCAL
-        } else if self.nemotron_mode {
-            crate::dictate::provenance::STT_IMPL_CLOUD_NEMOTRON
         } else {
             crate::dictate::provenance::cloud_stt_impl_for_base_url(&self.config.base_url)
         }
@@ -634,88 +440,103 @@ impl CloudTranscribeBackend {
 }
 
 impl TranscribeBackend for CloudTranscribeBackend {
+    fn start_live(
+        &self,
+        preview: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<(), TranscribeError> {
+        if !self.is_live() {
+            return Ok(());
+        }
+        validate_transcription_model(&self.provider, &self.config.base_url, &self.config.model)
+            .map_err(|error| TranscribeError::Backend(error.to_string()))?;
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        if live.is_some() {
+            return Err(TranscribeError::Backend(
+                "live recording already active".to_owned(),
+            ));
+        }
+        let language = self.request_language();
+        let (prompt, terms) = self.effective_prompt();
+        let mut session = LiveSession::start(
+            self.config.api_key.clone(),
+            self.config.timeout_ms,
+            language.clone(),
+            prompt,
+            terms.clone(),
+            preview,
+        )
+        .map_err(|error| {
+            TranscribeError::Backend(format!("live transcription failed: {error:#}"))
+        })?;
+        if let Some(active) = &self.runtime_active {
+            session = session.with_runtime_activity(Arc::clone(active));
+        }
+        *live = Some(LiveUtterance {
+            session,
+            language,
+            terms,
+        });
+        Ok(())
+    }
+
+    fn push_live(&self, pcm: &[f32]) {
+        if !self.is_live() {
+            return;
+        }
+        if let Some(live) = self.live.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+            live.session.push(pcm);
+        }
+    }
+
+    fn cancel_live(&self) {
+        if self.is_live() {
+            let _cancelled = self.live.lock().unwrap_or_else(|p| p.into_inner()).take();
+        }
+    }
+
     fn transcribe(
         &self,
         pcm: &[f32],
         sample_rate: u32,
     ) -> Result<TranscribeResult, TranscribeError> {
-        // Pre-model pipeline: trim the trailing dead-air tail ONCE,
-        // gate the trimmed buffer (reject too-quiet / no-contrast audio BEFORE
-        // the network call), and boost the quiet body toward the target level.
-        // `duration_s` comes from the trimmed length; the gate reason flows onto
-        // `TranscribeResult.gate`, which the session maps to a
-        // `too_quiet`/`no_speech` no-text event. Sending the untrimmed tail to
-        // the endpoint would give it empty audio to hallucinate a caption over
-        // and inflate the chars-per-second denominator of the speech-rate guard.
+        // Gate before upload or live commit. Both paths use the trimmed
+        // duration for the speech-rate guard and retain pre-boost metrics.
         let guards = self.effective_transcription_guards();
-        let (audio, metrics) =
-            match crate::audio_dsp::prepare_for_transcription(pcm, sample_rate, &guards.thresholds)
-            {
-                crate::audio_dsp::PreparedAudio::Reject {
-                    reason,
-                    duration_s,
-                    metrics,
-                } => {
-                    return Ok(TranscribeResult {
-                        text: String::new(),
-                        gate: Some(reason),
-                        duration_s,
-                        audio_metrics: Some(metrics),
-                        ..Default::default()
-                    });
-                }
-                crate::audio_dsp::PreparedAudio::Decode { audio, metrics, .. } => (audio, metrics),
-            };
-        // Encode + POST the prepared (trimmed + boosted) audio. `map_cloud_result`
-        // derives `duration_s` from its length -- the boost is gain-only, so the
-        // length still reflects the trimmed clip the gate measured.
-        let pcm = audio.as_slice();
-        let wav = encode_wav_mono_16bit(pcm, sample_rate).map_err(|e| {
-            TranscribeError::Backend(format!("wav encode failed: {e}")).with_audio(metrics.clone())
-        })?;
-        // Re-fold the dictionary terms into the prompt per utterance when a
-        // reloading prompt is attached (else the fixed config prompt). The
-        // profile override wins over both in `effective_*`.
-        let (prompt, dictionary_terms) = if crate::cloud_api::is_hviske_model(&self.config.model) {
-            (None, Vec::new())
-        } else {
-            self.effective_prompt()
-        };
-        let local_hviske = LocalModel::from_alias(&self.config.model).is_some();
-        let request_language = if local_hviske {
-            None // The loopback service uses Danish and accepts no language hint.
-        } else {
-            self.request_language()
-        };
+        let audio = crate::audio_dsp::gate_and_trim(pcm, &guards.thresholds);
+        let duration_s = audio.duration_s(sample_rate);
+        if let Some(reason) = audio.reject {
+            self.cancel_live();
+            return Ok(TranscribeResult {
+                gate: Some(reason),
+                duration_s,
+                audio_metrics: Some(audio.metrics),
+                ..Default::default()
+            });
+        }
+        let local_hviske = matches!(self.route, ApiRoute::LocalHviske { .. });
         let started = Instant::now();
-        let request = CloudTranscriptionRequest::new(
-            &self.config.base_url,
-            &self.config.api_key,
-            &self.config.model,
-            &wav,
-            request_language.as_deref(),
-            prompt.as_deref(),
-            self.config.timeout_ms,
-        );
-        let provider = if self.nemotron_mode && self.provider.is_empty() {
-            "nemotron"
+        let DecodedUtterance {
+            result,
+            language,
+            terms,
+        } = if self.is_live() {
+            self.finish_live()
         } else {
-            &self.provider
-        };
-        let result = cloud_transcribe_for_provider(provider, request).map_err(|error| {
+            self.upload(&audio, sample_rate)
+        }
+        .map_err(|error| {
             let message = if local_hviske {
                 format!("{error:#}")
             } else {
                 format!("cloud transcription failed: {error:#}")
             };
-            TranscribeError::Backend(message).with_audio(metrics.clone())
+            TranscribeError::Backend(message).with_audio(audio.metrics.clone())
         })?;
         let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let mut result = map_cloud_result_with_max_cps(
             result,
             latency_ms,
-            pcm.len(),
-            sample_rate,
+            duration_s,
             if local_hviske {
                 // The transport verified the model and CUDA device in this response.
                 (
@@ -725,12 +546,11 @@ impl TranscribeBackend for CloudTranscribeBackend {
             } else {
                 (self.stt_impl(), crate::whisper::Accel::Unknown.as_str())
             },
-            request_language.as_deref(),
+            language.as_deref(),
             guards.max_chars_per_second,
         );
-        result.audio_metrics = Some(metrics);
-        result.dictionary_terms =
-            (!dictionary_terms.is_empty()).then(|| dictionary_terms.into_boxed_slice());
+        result.audio_metrics = Some(audio.metrics);
+        result.dictionary_terms = (!terms.is_empty()).then(|| terms.into_boxed_slice());
         Ok(result)
     }
 

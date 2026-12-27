@@ -25,7 +25,6 @@ fn local_only_retains_valid_loopback_endpoints() {
         "https://127.0.0.5/v1",
         "http://[::1]:8000/v1",
         "http://user:pass@localhost:8000/v1",
-        "grpc://localhost:50051",
         "localhost:50051",
     ] {
         assert!(is_loopback_url(url), "loopback endpoint rejected: {url}");

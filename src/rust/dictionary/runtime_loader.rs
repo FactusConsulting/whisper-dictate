@@ -44,10 +44,7 @@ impl SessionDictionary {
 
     /// Fold the dictionary terms into an existing prompt `slot` in place: take
     /// the current base prompt out, rebuild it through [`Self::initial_prompt`],
-    /// and write the (possibly `None`) result back. Collapses the identical
-    /// "take → initial_prompt → store" dance each backend-config call site
-    /// (cloud `prompt`, local `initial_prompt`) would otherwise repeat, so the
-    /// prompt-biasing wiring lives in exactly one place.
+    /// and write the (possibly `None`) result back.
     pub fn fold_into_prompt(&self, slot: &mut Option<String>) {
         let base = slot.take();
         *slot = self.initial_prompt(base.as_deref());
@@ -295,8 +292,7 @@ impl ReloadingDictionary {
     }
 
     /// Build a file-reloading provider from a typed session snapshot.
-    #[cfg(any(native_session, feature = "nemotron-local", test))]
-    #[allow(dead_code)]
+    #[cfg(any(native_session, test))]
     pub(crate) fn from_settings(settings: RuntimeDictionarySettings) -> Self {
         let mut provider = Self {
             precedence: ReloadPrecedence::ConfigFirst,
@@ -328,12 +324,13 @@ impl ReloadingDictionary {
         &mut self,
         base: Option<&str>,
     ) -> (Option<String>, Vec<String>) {
+        let terms = self.current_prompt_terms();
+        (Dictionary::prompt_from_terms(base, &terms), terms)
+    }
+
+    pub(crate) fn current_prompt_terms(&mut self) -> Vec<String> {
         self.current();
-        let terms = self.dictionary.prompt_terms(self.max_terms, self.max_chars);
-        let prompt = self
-            .dictionary
-            .build_prompt(base, self.max_terms, self.max_chars);
-        (prompt, terms)
+        self.dictionary.prompt_terms(self.max_terms, self.max_chars)
     }
 }
 

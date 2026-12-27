@@ -90,15 +90,11 @@ fn complete(app: &mut WhisperDictateApp, result: BackgroundTaskResult) {
     app.background_task = Some(rx);
     app.background_task_label = Some(result.label);
     app.background_task_error_revision = Some(app.runtime_error_revision);
-    app.nemotron_probe_active = Some(Arc::new(AtomicBool::new(true)));
-    app.nemotron_probe_settings = Some(crate::ui::local_nemotron_probe_settings(&app.settings));
     tx.send(result).unwrap();
     app.poll_background_task();
     assert!(app.background_task.is_none());
     assert!(app.background_task_label.is_none());
     assert!(app.background_task_error_revision.is_none());
-    assert!(app.nemotron_probe_active.is_none());
-    assert!(app.nemotron_probe_settings.is_none());
 }
 
 #[test]

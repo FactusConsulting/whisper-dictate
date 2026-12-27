@@ -13,62 +13,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, Context, Result};
 use serde::Serialize;
 
-use crate::dictate::backends::cloud_transcribe::{
-    cloud_backend_local_only_checked_with_provider, CloudTranscribeConfig, STT_BACKEND_CLOUD,
-    STT_BACKEND_ENV,
-};
 use crate::dictate::provenance::ENGINE_RUST_IN_PROCESS;
-use crate::dictate::{CloudTranscribeBackend, TranscribeBackend, TranscribeResult};
+use crate::dictate::{TranscribeBackend, TranscribeResult};
 use crate::dictionary::{ReplacementChange, SessionDictionary};
 use crate::postprocess::{postprocess_text, PostprocessSettings, RedactionSummary};
+use crate::runtime::settings_snapshot::RuntimeSettingsSnapshot;
+use crate::speech_backend::{build, ConfiguredBackend, Usage};
 
 const WAV_CONVERSION_HINT: &str =
     "convert it first with: ffmpeg -i INPUT -ac 1 -ar 16000 OUTPUT.wav";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConfiguredBackend {
-    Whisper,
-    Cloud,
-}
-
-impl ConfiguredBackend {
-    pub(crate) fn from_value(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "" | "whisper" => Ok(Self::Whisper),
-            STT_BACKEND_CLOUD => Ok(Self::Cloud),
-            other => Err(anyhow!(
-                "unsupported stt_backend {other:?}; expected whisper or openai"
-            )),
-        }
-    }
-
-    pub(crate) fn from_runtime_sources(
-        raw_config: &serde_json::Value,
-        settings: &crate::config::AppSettings,
-        ambient_backend: Option<&str>,
-    ) -> Result<Self> {
-        let has_saved_backend = raw_config
-            .as_object()
-            .and_then(|object| object.get("stt_backend"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|value| !value.trim().is_empty());
-        if has_saved_backend {
-            // AppSettings performs the one supported legacy migration:
-            // saved Parakeet values become Whisper. Ambient overrides do not
-            // pass through that migration and are rejected by from_value.
-            Self::from_value(&settings.stt_backend)
-        } else {
-            Self::from_value(ambient_backend.unwrap_or(&settings.stt_backend))
-        }
-    }
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Whisper => "whisper",
-            Self::Cloud => STT_BACKEND_CLOUD,
-        }
-    }
-}
 
 #[derive(Debug, Serialize)]
 pub struct TranscribeFileReport {
@@ -115,27 +68,22 @@ pub struct TranscribeFileReport {
     pub post_redactions: Vec<RedactionSummary>,
 }
 
-/// CLI entry point. Configuration is materialised into the current process so
-/// the existing backend constructors see the same values as the managed live
-/// runtime, including credentials saved through Settings.
+/// Resolve settings after validating the path. Do not publish credentials to the process.
 pub fn handle(path: &Path, json: bool) -> Result<()> {
-    let (configured, dictionary, built_backend, mut post_settings) =
-        initialize_after_input_validation(path, || {
-            let configured = load_configured_backend()?;
-            materialize_runtime_environment(configured);
-            let dictionary = crate::dictionary::load_session_dictionary();
-            let built_backend = build_backend(configured, &dictionary)?;
-            let post_settings = crate::postprocess::settings_from_env();
-            Ok((configured, dictionary, built_backend, post_settings))
-        })?;
-    let report = transcribe_path(
+    let runtime = initialize_after_input_validation(path, load_runtime)?;
+    let lookup = |name: &str| runtime.value(name).map(str::to_owned);
+    let dictionary = crate::dictionary::load_session_dictionary_with(&lookup);
+    let built_backend = build(&runtime, Usage::Recording(&dictionary))?;
+    let mut post_settings = crate::postprocess::settings_from_env_with(lookup);
+    let mut report = transcribe_path(
         path,
-        configured,
-        built_backend.backend.as_ref(),
+        built_backend.configured,
+        &built_backend.backend,
         &built_backend.model,
         &dictionary,
         &mut post_settings,
     )?;
+    report.device.clone_from(&runtime.settings().device);
     write_report(&mut std::io::stdout().lock(), &report, json)
 }
 
@@ -147,217 +95,10 @@ pub(crate) fn initialize_after_input_validation<T>(
     initialize()
 }
 
-pub(crate) fn load_configured_backend() -> Result<ConfiguredBackend> {
-    let raw_config = crate::config::load_raw_config()
+pub(crate) fn load_runtime() -> Result<RuntimeSettingsSnapshot> {
+    let raw = crate::config::load_raw_config()
         .context("load active configuration for transcribe-file")?;
-    let settings = crate::config::AppSettings::from_value(raw_config.clone())
-        .context("parse active configuration for transcribe-file")?;
-    // Do not run file-only semantic validation here: schema settings may be
-    // completed by documented VOICEPI_* fallbacks. materialize_runtime_environment
-    // resolves those next, and the selected backend validates its effective
-    // model, endpoint, privacy gate, and credentials before transcription.
-    ConfiguredBackend::from_runtime_sources(
-        &raw_config,
-        &settings,
-        std::env::var(STT_BACKEND_ENV).ok().as_deref(),
-    )
-}
-
-fn materialize_runtime_environment(configured: ConfiguredBackend) {
-    materialize_runtime_environment_with(
-        configured,
-        crate::config::worker_env_overrides,
-        |name, value| {
-            // SAFETY: this preserves the command's existing environment
-            // materialisation, which completes before backend threads start.
-            unsafe { std::env::set_var(name, value) };
-        },
-        crate::runtime::cloud_api_keys::attach_cloud_api_keys_to_current_process,
-    );
-}
-
-pub(crate) fn materialize_runtime_environment_with(
-    configured: ConfiguredBackend,
-    worker_env_overrides: impl FnOnce() -> Vec<(String, String)>,
-    mut set_env: impl FnMut(String, String),
-    attach_cloud_api_keys: impl FnOnce(),
-) {
-    // Backend parsing is case-insensitive, but saved-key resolution consumes
-    // the canonical worker value. Publish it before deriving overrides and
-    // attaching credentials so every downstream layer selects the same mode.
-    set_env(STT_BACKEND_ENV.to_owned(), configured.as_str().to_owned());
-    for (name, value) in worker_env_overrides() {
-        let value = if name == STT_BACKEND_ENV {
-            configured.as_str().to_owned()
-        } else {
-            value
-        };
-        set_env(name, value);
-    }
-    attach_cloud_api_keys();
-}
-
-struct BuiltBackend {
-    backend: Box<dyn TranscribeBackend>,
-    model: String,
-}
-
-fn build_backend(
-    configured: ConfiguredBackend,
-    dictionary: &SessionDictionary,
-) -> Result<BuiltBackend> {
-    match configured {
-        ConfiguredBackend::Cloud => {
-            let config = CloudTranscribeConfig::from_env();
-            let model = config.model.clone();
-            let local_only = crate::whisper::model_manager::is_local_only();
-            // A missing `stt_provider` is not the same thing as an explicit
-            // `openai` selection. Preserve the empty provider for
-            // environment-only callers so a Nemotron model/base URL still
-            // activates the constructor's legacy inference.
-            let provider = crate::config::load_explicit_stt_provider()
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            if is_in_process_nemotron_config(&config, &provider) {
-                #[cfg(feature = "nemotron-local")]
-                {
-                    return build_in_process_nemotron_backend(config, dictionary, local_only);
-                }
-                #[cfg(not(feature = "nemotron-local"))]
-                {
-                    return Err(anyhow!(
-                        "in-process Nemotron support is not compiled; rebuild with --features shipping"
-                    ));
-                }
-            }
-            let backend = build_cloud_backend(config, dictionary, local_only, &provider)?;
-            Ok(BuiltBackend {
-                backend: Box::new(backend),
-                model,
-            })
-        }
-        ConfiguredBackend::Whisper => build_local_backend(dictionary),
-    }
-}
-
-pub(crate) fn is_in_process_nemotron_config(
-    config: &CloudTranscribeConfig,
-    _provider: &str,
-) -> bool {
-    // The in-process marker is itself an explicit execution-mode choice. A
-    // persisted custom GGUF path may predate `stt_provider=nemotron`, so do not
-    // fall back to the cloud builder merely because neither the provider nor
-    // the filename is an official model alias.
-    crate::cloud_api::is_nemotron_in_process_endpoint(config.base_url.trim())
-}
-
-#[cfg(feature = "nemotron-local")]
-fn build_in_process_nemotron_backend(
-    config: CloudTranscribeConfig,
-    dictionary: &SessionDictionary,
-    local_only: bool,
-) -> Result<BuiltBackend> {
-    let device = nonempty_env("VOICEPI_DEVICE").unwrap_or_else(|| "auto".to_owned());
-    let initial_prompt = config.prompt.clone();
-    let terms = dictionary
-        .dictionary
-        .prompt_terms(dictionary.max_terms, dictionary.max_chars);
-    let library_override = nonempty_env("VOICEPI_NEMOTRON_LIBRARY");
-    let local_config = crate::dictate::backends::nemotron_local::config_from_settings(
-        &config.model,
-        &device,
-        config.language.clone(),
-        initial_prompt,
-        library_override.as_deref(),
-        local_only,
-        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-    )?;
-    let idle =
-        crate::whisper::parse_idle_timeout_from_env().context("parse Nemotron idle timeout")?;
-    let model = resolved_nemotron_model_identity(&config.model);
-    let backend = crate::dictate::backends::NemotronLocalTranscribeBackend::new(local_config, idle)
-        .with_static_prompt_terms(terms);
-    Ok(BuiltBackend {
-        backend: Box::new(backend),
-        model,
-    })
-}
-
-#[cfg(any(feature = "nemotron-local", test))]
-pub(crate) fn resolved_nemotron_model_identity(requested: &str) -> String {
-    let requested = requested.trim();
-    if requested.is_empty() {
-        crate::dictate::backends::cloud_transcribe::NEMOTRON_MULTI_MODEL.to_owned()
-    } else {
-        requested.to_owned()
-    }
-}
-
-pub(crate) fn build_cloud_backend(
-    mut config: CloudTranscribeConfig,
-    dictionary: &SessionDictionary,
-    local_only: bool,
-    provider: &str,
-) -> Result<CloudTranscribeBackend> {
-    if config.model.trim().is_empty() {
-        return Err(anyhow!(
-            "cloud transcription requires a configured stt_model"
-        ));
-    }
-    let local_hviske = crate::cloud_api::hviske_local::LocalModel::from_alias(&config.model);
-    if local_hviske.is_none()
-        && config.api_key.trim().is_empty()
-        && !crate::privacy::is_loopback_url(config.base_url.trim())
-    {
-        return Err(anyhow!(
-            "cloud transcription requires a saved API key or \
-             VOICEPI_STT_API_KEY/GROQ_API_KEY/OPENAI_API_KEY"
-        ));
-    }
-    if !crate::cloud_api::is_hviske_model(&config.model) {
-        config.prompt = prompt_for(dictionary, config.prompt.as_deref());
-    }
-    cloud_backend_local_only_checked_with_provider(local_only, config, provider)
-        .map_err(|error| anyhow!("cloud backend rejected: {error}"))
-}
-
-#[cfg(feature = "whisper-rs-local")]
-fn build_local_backend(dictionary: &SessionDictionary) -> Result<BuiltBackend> {
-    use crate::dictate::backends::whisper_local::WhisperBackendConfig;
-    use crate::dictate::backends::WhisperLocalTranscribeBackend;
-    use crate::whisper::{parse_idle_timeout_from_env, IdleUnloadingModel};
-
-    let model = crate::whisper::dispatch::resolve_model_from_env()?;
-    let model_identity = model.path.display().to_string();
-    let idle = parse_idle_timeout_from_env().context("parse Whisper idle timeout")?;
-    let idle_model = IdleUnloadingModel::for_local_whisper(model, idle);
-    let language = nonempty_env("VOICEPI_LANG");
-    let mut initial_prompt = nonempty_env("VOICEPI_INITIAL_PROMPT");
-    initial_prompt = prompt_for(dictionary, initial_prompt.as_deref());
-    let config = WhisperBackendConfig {
-        language,
-        initial_prompt,
-    };
-    Ok(BuiltBackend {
-        backend: Box::new(WhisperLocalTranscribeBackend::new(idle_model, config)),
-        model: model_identity,
-    })
-}
-
-#[cfg(not(feature = "whisper-rs-local"))]
-fn build_local_backend(_dictionary: &SessionDictionary) -> Result<BuiltBackend> {
-    Err(anyhow!(
-        "local file transcription requires a shipping build with local Whisper support \
-         (cargo feature whisper-rs-local); this command has no other backend"
-    ))
-}
-
-fn nonempty_env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+    RuntimeSettingsSnapshot::from_config(&raw, [])
 }
 
 pub(crate) fn validate_input_path(path: &Path) -> Result<()> {
@@ -378,13 +119,6 @@ pub(crate) fn validate_input_path(path: &Path) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-pub(crate) fn prompt_for(
-    dictionary: &SessionDictionary,
-    base_prompt: Option<&str>,
-) -> Option<String> {
-    dictionary.initial_prompt(base_prompt)
 }
 
 pub(crate) fn transcribe_path(
@@ -459,17 +193,14 @@ fn build_report(
     } else {
         0.0
     };
-    let dictionary_terms = if configured == ConfiguredBackend::Cloud
-        && crate::cloud_api::is_hviske_model(resolved_model)
-    {
-        Vec::new()
+    let dictionary_terms = if configured == ConfiguredBackend::Cloud {
+        result.dictionary_terms.unwrap_or_default().into_vec()
     } else {
         dictionary
             .dictionary
             .prompt_terms(dictionary.max_terms, dictionary.max_chars)
     };
-    let configured_language = nonempty_env("VOICEPI_LANG");
-    let language = report_language(&result.language, configured_language.as_deref());
+    let language = report_language(&result.language, Some(&post_settings.lang));
     Ok(TranscribeFileReport {
         ts: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -504,7 +235,7 @@ fn build_report(
             .then_some(result.language_probability),
         gate: result.gate,
         model: resolved_model.to_owned(),
-        device: nonempty_env("VOICEPI_DEVICE").unwrap_or_default(),
+        device: String::new(),
         // whisper.cpp quantisation is encoded in the model file.
         compute_type: String::new(),
         segments: Vec::new(),

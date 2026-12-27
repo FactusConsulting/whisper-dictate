@@ -70,7 +70,7 @@ fn transcribe_file_cli_preserves_path_and_stderr_contract() {
 }
 
 #[test]
-fn transcribe_file_cli_materializes_canonical_cloud_backend() {
+fn transcribe_file_cli_resolves_canonical_cloud_backend() {
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("valid recording.wav");
     let config = dir.path().join("config.json");
@@ -85,7 +85,7 @@ fn transcribe_file_cli_materializes_canonical_cloud_backend() {
     writer.finalize().unwrap();
     fs::write(
         &config,
-        r#"{"stt_backend":" OPENAI ","stt_model":"test-model","local_only":true}"#,
+        r#"{"stt_backend":" OPENAI ","stt_model":"gpt-transcribe","local_only":true}"#,
     )
     .unwrap();
 

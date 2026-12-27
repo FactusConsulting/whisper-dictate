@@ -101,7 +101,16 @@ pub(crate) mod log_rotation;
 // `rust-hotkeys` cargo feature. See src/rust/hotkey/mod.rs for the rollout.
 pub mod hotkey;
 pub mod injection;
+mod live;
 pub mod model_capacity;
+mod realtime;
+mod speech_backend;
+#[cfg(all(
+    feature = "audio-capture",
+    feature = "rust-hotkeys",
+    any(windows, target_os = "linux")
+))]
+mod speech_output;
 // Shared OS-cache helper (`user_cache_dir`) used by both
 // `audio::model_cache` (feature-gated) and `whisper::model_manager`
 // (unconditional). Extracted here to avoid a cross-module dependency that

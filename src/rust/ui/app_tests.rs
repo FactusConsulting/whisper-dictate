@@ -7,8 +7,7 @@ use super::{
 use crate::runtime::RuntimeEvent;
 use eframe::egui;
 use serde_json::json;
-use std::sync::atomic::AtomicBool;
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 
 fn key_event(key: egui::Key, pressed: bool) -> egui::Event {
     egui::Event::Key {

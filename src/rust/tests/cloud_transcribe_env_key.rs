@@ -35,13 +35,18 @@ fn run(env: &[(&str, &str)], extra: &[&str]) -> String {
         "--base-url",
         "https://api.openai.com/v1",
         "--model",
-        "whisper-1",
+        "gpt-transcribe",
         "--audio-wav-path",
         &wav.to_string_lossy(),
         "--timeout-ms",
         "1000",
     ])
     .args(extra)
+    // Exercise provider-specific key resolution but never upload the fixture.
+    .env("HTTPS_PROXY", "http://127.0.0.1:1")
+    .env("https_proxy", "http://127.0.0.1:1")
+    .env_remove("NO_PROXY")
+    .env_remove("no_proxy")
     .env_remove("VOICEPI_STT_API_KEY")
     .env_remove("OPENAI_API_KEY")
     .env_remove("GROQ_API_KEY");

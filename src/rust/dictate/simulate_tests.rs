@@ -231,51 +231,35 @@ fn to_clean_jsonl_passes_through_unprefixed_and_empty() {
     assert_eq!(to_clean_jsonl("   \n\n"), "");
 }
 
-fn cloud_cfg(base_url: &str) -> CloudTranscribeConfig {
-    CloudTranscribeConfig {
-        base_url: base_url.to_owned(),
-        api_key: "test-key".to_owned(),
-        model: "whisper-large-v3-turbo".to_owned(),
-        timeout_ms: 100,
-        language: None,
-        prompt: None,
-    }
-}
-
 #[test]
-fn resolve_cloud_transcribe_errors_on_empty_config() {
-    let empty = CloudTranscribeConfig {
-        api_key: String::new(),
-        model: String::new(),
-        ..cloud_cfg("https://api.groq.com/openai/v1")
-    };
-    match resolve_cloud_transcribe(empty, false, "openai") {
-        Ok(_) => panic!("empty config must error"),
-        Err(e) => assert!(e.to_string().contains("cloud STT"), "{e}"),
-    }
-}
-
-#[test]
-fn resolve_cloud_transcribe_blocks_remote_under_local_only() {
-    match resolve_cloud_transcribe(cloud_cfg("https://api.groq.com/openai/v1"), true, "groq") {
-        Ok(_) => panic!("remote endpoint under local-only must error"),
-        Err(e) => assert!(e.to_string().contains("LOCAL_ONLY"), "{e}"),
-    }
-}
-
-#[test]
-fn resolve_cloud_transcribe_ok_remote_when_not_local_only() {
-    let backend =
-        resolve_cloud_transcribe(cloud_cfg("https://api.groq.com/openai/v1"), false, "groq")
-            .expect("remote allowed when local-only off");
-    assert_eq!(backend.config().base_url, "https://api.groq.com/openai/v1");
-}
-
-#[test]
-fn resolve_cloud_transcribe_allows_loopback_under_local_only() {
-    let backend = resolve_cloud_transcribe(cloud_cfg("http://127.0.0.1:1234/v1"), true, "custom")
-        .expect("loopback allowed under local-only");
-    assert_eq!(backend.config().base_url, "http://127.0.0.1:1234/v1");
+fn preview_preflight_preserves_local_only_and_requires_remote_credentials() {
+    let runtime = RuntimeSettingsSnapshot::from_pairs([
+        (
+            "VOICEPI_STT_BASE_URL".to_owned(),
+            crate::cloud_api::GROQ_BASE_URL.to_owned(),
+        ),
+        (
+            "VOICEPI_STT_MODEL".to_owned(),
+            "whisper-large-v3-turbo".to_owned(),
+        ),
+        ("VOICEPI_STT_API_KEY".to_owned(), "test-key".to_owned()),
+    ])
+    .unwrap();
+    let mut config = CloudTranscribeConfig::from_env_with_provider(
+        |name| runtime.value(name).map(str::to_owned),
+        runtime.stt_provider(),
+    );
+    let provider = runtime.stt_provider();
+    assert!(
+        matches!(cloud_backend(config.clone(), true, provider), Err(error) if error.to_string().contains("LOCAL_ONLY"))
+    );
+    assert!(cloud_backend(config.clone(), false, provider).is_ok());
+    config.api_key.clear();
+    assert!(
+        matches!(cloud_backend(config.clone(), false, provider), Err(error) if error.to_string().contains("API key"))
+    );
+    config.base_url = "http://127.0.0.1:8080/v1".to_owned();
+    assert!(cloud_backend(config, true, "custom").is_ok());
 }
 
 #[test]
@@ -303,46 +287,45 @@ fn cloud_preview_materializes_nullable_model_and_prompt_clears() {
     std::env::set_var("VOICEPI_STT_BASE_URL", "https://ambient.invalid/v1");
     std::env::set_var("VOICEPI_STT_API_KEY", "test-key");
 
-    let resolved = resolved_preview_env();
-    let cloud = cloud_preview_config(&resolved);
-
+    let cleared_model = preview_runtime();
+    std::fs::write(
+        &config,
+        r#"{"stt_backend":"openai","stt_base_url":"https://api.groq.com/openai/v1","stt_model":"whisper-large-v3","initial_prompt":null}"#,
+    ).unwrap();
+    let cleared_prompt = preview_runtime();
     for (key, prior) in keys.iter().zip(saved) {
         crate::config::test_support::restore_env(key, prior);
     }
-    assert!(
-        cloud.model.is_empty(),
-        "persisted null must suppress ambient model"
+    let error = cleared_model.unwrap_err();
+    assert!(error.to_string().contains("stt_model"), "{error}");
+    let runtime = cleared_prompt.unwrap();
+    let cloud = CloudTranscribeConfig::from_env_with_provider(
+        |name| runtime.value(name).map(str::to_owned),
+        runtime.stt_provider(),
     );
     assert_eq!(
         cloud.prompt, None,
         "persisted null must suppress ambient prompt"
     );
     assert_eq!(cloud.base_url, "https://api.groq.com/openai/v1");
-    match resolve_cloud_transcribe(cloud, false, "groq") {
-        Ok(_) => panic!("cleared model must fail preview preflight"),
-        Err(error) => assert!(error.to_string().contains("cloud STT"), "{error}"),
-    }
 }
 
 #[test]
 fn handle_simulate_session_errors_without_cloud_config() {
-    // Cover the CLI handler entry + error propagation deterministically: with
-    // no cloud STT env configured, it must fail fast (before any decode
-    // network) with the actionable message.
+    // A keyless loopback endpoint isolates this preflight from saved credentials.
     let _guard = crate::test_env_lock::lock_env();
-    for key in [
-        "VOICEPI_STT_MODEL",
-        "VOICEPI_STT_API_KEY",
-        "GROQ_API_KEY",
-        "OPENAI_API_KEY",
-        "VOICEPI_STT_BASE_URL",
-    ] {
-        std::env::remove_var(key);
-    }
-    match handle_simulate_session("does-not-matter.wav", false, 1) {
-        Ok(()) => panic!("must error without a configured cloud backend"),
-        Err(e) => assert!(e.to_string().contains("cloud STT"), "{e}"),
-    }
+    let previous = std::env::var_os("VOICEPI_CONFIG");
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    std::fs::write(
+        &config,
+        r#"{"stt_backend":"openai","stt_provider":"custom","stt_base_url":"http://127.0.0.1:8080/v1","stt_model":null}"#,
+    )
+    .unwrap();
+    std::env::set_var("VOICEPI_CONFIG", config);
+    let error = handle_simulate_session("does-not-matter.wav", false, 1).unwrap_err();
+    crate::config::test_support::restore_env("VOICEPI_CONFIG", previous);
+    assert!(error.to_string().contains("stt_model"), "{error}");
 }
 
 #[test]

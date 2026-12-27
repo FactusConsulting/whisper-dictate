@@ -134,6 +134,19 @@ pub struct GatedAudio<'a> {
     /// `crate::dictate::session::normalize_gate_reason` maps to
     /// `too_quiet`/`no_speech`), or `None` to proceed with transcription.
     pub reject: Option<String>,
+    /// Pre-gain measurements used by the gate. Streaming backends need
+    /// these metrics but do not need a second, boosted copy of the audio.
+    pub metrics: AudioCaptureMetrics,
+}
+
+impl GatedAudio<'_> {
+    pub(crate) fn duration_s(&self, sample_rate: u32) -> f64 {
+        if sample_rate == 0 {
+            0.0
+        } else {
+            self.trimmed.len() as f64 / f64::from(sample_rate)
+        }
+    }
 }
 
 /// Trim the trailing dead-air tail ONCE, then run the [`looks_like_speech`]
@@ -144,12 +157,13 @@ pub struct GatedAudio<'a> {
 /// trimmed slice, which would leave the untrimmed tail feeding the model and
 /// stretching the speech-rate denominator.
 pub fn gate_and_trim<'a>(pcm: &'a [f32], thresholds: &StatusThresholds) -> GatedAudio<'a> {
-    let (trimmed, _trimmed_ms) = trim_trailing_silence(pcm);
-    let reject = match looks_like_speech(trimmed, thresholds) {
-        (true, _) => None,
-        (false, reason) => Some(reason),
-    };
-    GatedAudio { trimmed, reject }
+    let (trimmed, _) = trim_trailing_silence(pcm);
+    let metrics = capture_metrics(trimmed, thresholds);
+    GatedAudio {
+        trimmed,
+        reject: metrics.rejection_reason(thresholds),
+        metrics,
+    }
 }
 
 /// The decode-ready audio a transcribe backend hands to the model, or the
@@ -192,18 +206,14 @@ pub fn prepare_for_transcription(
     sample_rate: u32,
     thresholds: &StatusThresholds,
 ) -> PreparedAudio {
-    let (trimmed, _) = trim_trailing_silence(pcm);
-    let metrics = capture_metrics(trimmed, thresholds);
-    // Guard `sample_rate == 0` (a direct backend caller could pass it) so the
-    // f64 division never reports the sample count as seconds -- an inflated
-    // duration would slip an over-rate transcript past the speech-rate guard.
-    // Mirrors the local backend's original `if sample_rate == 0 { 0.0 }`.
-    let duration_s = if sample_rate == 0 {
-        0.0
-    } else {
-        trimmed.len() as f64 / f64::from(sample_rate)
-    };
-    if let Some(reason) = metrics.rejection_reason(thresholds) {
+    let gated = gate_and_trim(pcm, thresholds);
+    let duration_s = gated.duration_s(sample_rate);
+    let GatedAudio {
+        trimmed,
+        reject,
+        metrics,
+    } = gated;
+    if let Some(reason) = reject {
         return PreparedAudio::Reject {
             reason,
             duration_s,

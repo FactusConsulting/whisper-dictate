@@ -1,4 +1,81 @@
 use super::*;
+use crate::cloud_api::{DEFAULT_OPENAI_BASE_URL, OPENAI_MODEL};
+
+#[test]
+fn detects_multiple_languages_and_ignores_missing_codes() {
+    let result = parse_transcription_response(&serde_json::json!({
+        "text": "Test",
+        "languages": [{"code":"da"}, {}, {"code":""}, {"code":"en"}]
+    }))
+    .unwrap();
+    assert_eq!(result.language.as_deref(), Some("da,en"));
+}
+
+#[test]
+fn automatic_and_single_language_requests_use_only_the_new_fields() {
+    for language in [None, Some(" "), Some("auto"), Some("da")] {
+        let request = CloudTranscriptionRequest::new(
+            DEFAULT_OPENAI_BASE_URL,
+            "",
+            OPENAI_MODEL,
+            b"",
+            language,
+            None,
+            1_000,
+        );
+        let (body, _) = request.multipart("").unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(!body.contains("name=\"language\""));
+        assert!(!body.contains("name=\"keywords[]\""));
+        assert_eq!(
+            body.contains("name=\"languages[]\""),
+            language == Some("da")
+        );
+    }
+}
+
+#[test]
+fn compatible_hosts_keep_scalar_language_even_for_matching_model_ids() {
+    let keywords = ["Codex".to_owned()];
+    for (provider, url) in [
+        ("groq", "https://api.groq.com/openai/v1"),
+        ("custom", "https://proxy.invalid/v1"),
+        ("openai", "https://api.openai.com.proxy.invalid/v1"),
+    ] {
+        let request = CloudTranscriptionRequest::new(
+            url,
+            "",
+            OPENAI_MODEL,
+            b"",
+            Some("da"),
+            Some("context"),
+            1_000,
+        )
+        .with_keywords(&keywords);
+        let (body, _) = request.multipart(provider).unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("name=\"language\"\r\n\r\nda\r\n"));
+        assert!(!body.contains("languages[]"));
+        assert!(!body.contains("keywords[]"));
+        assert!(!body.contains("Codex"));
+    }
+}
+
+#[test]
+fn live_and_unsupported_official_models_never_use_multipart() {
+    for model in [OPENAI_LIVE_MODEL, "retired-model"] {
+        let request = CloudTranscriptionRequest::new(
+            DEFAULT_OPENAI_BASE_URL,
+            "",
+            model,
+            b"",
+            None,
+            None,
+            1_000,
+        );
+        assert!(request.multipart("openai").is_err());
+    }
+}
 
 #[test]
 fn successful_transcription_requires_an_object_with_string_text() {

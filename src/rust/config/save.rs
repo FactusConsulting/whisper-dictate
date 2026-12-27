@@ -42,6 +42,8 @@ impl AppSettings {
         set_string(object, "cycle_mode_hotkey", &self.cycle_mode_hotkey);
         set_string(object, "raw_mode_hotkey", &self.raw_mode_hotkey);
         set_string(object, "clean_mode_hotkey", &self.clean_mode_hotkey);
+        set_string(object, "read_selection_hotkey", &self.read_selection_hotkey);
+        set_string(object, "tts_voice", &self.tts_voice);
         set_string(object, "model", &self.model);
         set_string(object, "stt_backend", &self.stt_backend);
         set_string(object, "stt_provider", &self.stt_provider);
@@ -53,6 +55,7 @@ impl AppSettings {
             explicit_nulls.contains(&"stt_model"),
         );
         set_string(object, "stt_base_url", &self.stt_base_url);
+        set_bool(object, "stt_keywords", self.stt_keywords);
         set_string(object, "stt_timeout_ms", &self.stt_timeout_ms);
         set_string(object, "device", &self.device);
         set_optional_string(

@@ -23,7 +23,6 @@ mod save;
 mod schema;
 mod settings;
 mod validate;
-mod validate_nemotron;
 
 // Companion tests for `post_set_engine_hint` live in a sibling file so the
 // regression-test discipline scanner — which
@@ -50,23 +49,19 @@ pub use cli_ops::{
     format_get_value, get_value, list_values, set_raw_string_key, set_value, valid_keys,
 };
 pub(crate) use io::save_settings_with_explicit_nulls;
+#[allow(unused_imports)]
+pub(crate) use io::{checked_stt_provider, config_write_guard, load_explicit_stt_provider};
 pub use io::{
     config_path, default_history_path, ensure_dictionary_file, load_raw_config,
     load_raw_config_from_path, load_settings, load_settings_from_path, open_dictionary,
     open_existing_path, platform_config_dir, save_settings, save_settings_to_path,
 };
-#[allow(unused_imports)]
-pub(crate) use io::{
-    config_write_guard, explicit_stt_provider_from_raw, load_explicit_stt_provider,
-};
 pub use keys::restart_required_keys;
 pub(crate) use keys::restart_required_keys_with_explicit_nulls;
-#[cfg(all(feature = "rust-hotkeys", feature = "rust-injection"))]
-pub(crate) use schema::effective_runtime_env_from_raw;
 pub(crate) use schema::{
     ambient_live_runtime_env, effective_live_runtime_settings,
     effective_live_runtime_settings_from_raw, effective_runtime_config_from_raw,
-    worker_env_overrides_from_env,
+    effective_runtime_env_from_raw, worker_env_overrides_from_env,
 };
 pub use schema::{
     effective_runtime_config, effective_runtime_env, numeric_bounds, runtime_settings,

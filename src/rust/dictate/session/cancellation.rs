@@ -38,6 +38,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
             // load-bearing race-correctness check.
             return Ok(());
         }
+        self.discard_live();
         self.frame_buf.clear();
         self.state = SessionState::Idle;
         self.recording_audio_loss = None;

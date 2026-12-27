@@ -84,34 +84,37 @@ pub(in crate::ui) fn parse_gnome_xkb_sources(raw: &str) -> Option<String> {
     None
 }
 
+/// Open an `http(s)` URL in the default browser.
 pub(in crate::ui) fn open_url(url: &str) -> Result<()> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let mut command = Command::new("cmd");
-        command
-            .args(["/C", "start", "", url])
-            .creation_flags(0x08000000);
-        crate::runtime::settings_snapshot::scrub_credentials_from_child(&mut command);
-        command.spawn()?;
-        Ok(())
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let mut command = Command::new("open");
-        command.arg(url);
-        crate::runtime::settings_snapshot::scrub_credentials_from_child(&mut command);
-        command.spawn()?;
-        return Ok(());
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let mut command = Command::new("xdg-open");
-        command.arg(url);
-        crate::runtime::settings_snapshot::scrub_credentials_from_child(&mut command);
-        command.spawn()?;
-        Ok(())
-    }
+    let mut command = browser_command(url)?;
+    crate::runtime::settings_snapshot::scrub_credentials_from_child(&mut command);
+    command.spawn()?;
+    Ok(())
 }
+
+/// The URL is passed as a plain argument and never through a shell, which
+/// would interpret characters such as `&`.
+fn browser_command(url: &str) -> Result<Command> {
+    let is_web = ["https://", "http://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+    });
+    if !is_web || url.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"') {
+        anyhow::bail!("not a valid web link");
+    }
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else {
+        Command::new("xdg-open")
+    };
+    command.arg(url);
+    Ok(command)
+}
+
+#[cfg(test)]
+#[path = "platform_tests.rs"]
+mod tests;

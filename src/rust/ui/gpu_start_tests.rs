@@ -161,7 +161,7 @@ fn app_poll_suspends_while_running_and_discards_a_probe_after_saved_route_change
     let mut app = app();
     let ctx = egui::Context::default();
     assert!(
-        effective_selection(&app.saved_worker_base_command().runtime)
+        effective_selection(&app.saved_worker_base_command().unwrap().runtime)
             == Selection::Target(LocalGpuTarget::WhisperFile(missing))
     );
     app.gpu_start.manual = false;
@@ -304,8 +304,9 @@ fn effective_whisper_target_honors_disk_then_ambient_model_and_path_override() {
     let mut app = app();
     app.settings.stt_backend = "openai".to_owned();
     app.settings.model = "small".to_owned();
-    let target =
-        |app: &WhisperDictateApp| effective_selection(&app.saved_worker_base_command().runtime);
+    let target = |app: &WhisperDictateApp| {
+        effective_selection(&app.saved_worker_base_command().unwrap().runtime)
+    };
     let preset = |name| {
         let entry = crate::whisper::model_manager::find(name).unwrap();
         Selection::Target(LocalGpuTarget::Whisper(entry.required_gpu_mib()))
@@ -332,30 +333,12 @@ fn only_the_actual_local_api_routes_have_gpu_targets() {
         ".".into(),
         vec![
             ("VOICEPI_STT_BACKEND".into(), "openai".into()),
-            ("VOICEPI_STT_MODEL".into(), "a-nemotron-model".into()),
-            (
-                "VOICEPI_STT_BASE_URL".into(),
-                "grpc://localhost:50051".into(),
-            ),
-            ("VOICEPI_DEVICE".into(), "vulkan".into()),
+            ("VOICEPI_STT_MODEL".into(), LocalModel::V6.model_id().into()),
         ],
     )
     .unwrap();
-    command.runtime.set_stt_provider("nemotron");
-    assert!(effective_selection(&command.runtime) == Selection::Hosted);
-
-    command
-        .set_runtime_value("VOICEPI_STT_BASE_URL", "inproc://nemotron")
-        .unwrap();
-    assert!(
-        effective_selection(&command.runtime)
-            == Selection::Target(LocalGpuTarget::Nemotron {
-                model: "a-nemotron-model".into(),
-                device: "vulkan".into(),
-            })
-    );
-
     command.runtime.set_stt_provider("custom");
+    assert!(effective_selection(&command.runtime) == Selection::Hosted);
     command
         .set_runtime_value("VOICEPI_STT_MODEL", LocalModel::V6.alias())
         .unwrap();

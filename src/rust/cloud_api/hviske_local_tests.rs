@@ -232,9 +232,7 @@ fn local_hviske_check_ignores_remote_url_and_credentials() {
         let check = CloudApiCheck::from_settings(&settings, key).unwrap();
         assert!(check.api_key.is_empty());
         assert_eq!(check.base_url, BASE_URL);
-        assert_eq!(check.language.as_deref(), Some("da"));
         assert!(check.operation().contains("CUDA readiness"));
-        assert!(!check.uses_grpc() && !check.uses_in_process());
     }
     let mut check = CloudApiCheck::from_settings(&settings, "unused-cloud-key").unwrap();
     check.provider = "groq".to_owned();

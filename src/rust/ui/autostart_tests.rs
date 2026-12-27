@@ -35,38 +35,23 @@ fn a_fresh_app_has_not_consumed_the_autostart_one_shot() {
 
 #[test]
 fn a_usable_configuration_has_no_skip_reason() {
-    assert_eq!(autostart_skip_reason(None, None, None), None);
+    assert_eq!(autostart_skip_reason(None, None), None);
 }
 
 #[test]
 fn a_missing_cloud_key_or_local_model_is_a_skip_reason() {
     assert_eq!(
-        autostart_skip_reason(Some("no key"), None, None).as_deref(),
+        autostart_skip_reason(Some("no key"), None).as_deref(),
         Some("no key")
     );
     assert_eq!(
-        autostart_skip_reason(None, Some("model missing"), None).as_deref(),
+        autostart_skip_reason(None, Some("model missing")).as_deref(),
         Some("model missing")
     );
     // Both broken: report the cloud key, the one the user can act on from
     // the tab auto-start is reachable from.
     assert_eq!(
-        autostart_skip_reason(Some("no key"), Some("model missing"), None).as_deref(),
-        Some("no key")
-    );
-}
-
-#[test]
-fn a_nemotron_profile_language_mismatch_is_a_skip_reason() {
-    assert_eq!(
-        autostart_skip_reason(None, None, Some("English profile mismatch")).as_deref(),
-        Some("English profile mismatch")
-    );
-    // The cloud key and local-model reasons still take precedence when
-    // present — the Nemotron mismatch is the last fallback, not a special
-    // case, matching `autostart_skip_reason`'s stable, documented order.
-    assert_eq!(
-        autostart_skip_reason(Some("no key"), None, Some("English profile mismatch")).as_deref(),
+        autostart_skip_reason(Some("no key"), Some("model missing")).as_deref(),
         Some("no key")
     );
 }
@@ -270,58 +255,6 @@ fn a_cloud_install_with_no_api_key_is_skipped_with_a_logged_reason() {
         assert!(app.runtime_log.contains("API key"));
         assert_eq!(app.runtime_error_revision, baseline);
         assert_eq!(app.last_runtime_error, None);
-        assert_eq!(app.runtime_state, RuntimeState::Stopped);
-    });
-}
-
-/// A saved Nemotron English profile paired with a non-English language is
-/// exactly as unusable as a missing key or model: without this precheck,
-/// `start_runtime`'s own `validate_nemotron_profile_language_for_runtime`
-/// gate would raise a full red error banner on EVERY launch for an install
-/// saved in this state — precisely the unrequested-error experience #894's
-/// "must not auto-start an unconfigured install" forbids.
-#[test]
-fn a_mismatched_nemotron_profile_language_is_skipped_with_a_logged_reason() {
-    let config = format!(
-        r#"{{"stt_backend":"openai","stt_provider":"nemotron","stt_base_url":"inproc://nemotron","stt_model":"{}","lang":"da"}}"#,
-        crate::dictate::backends::cloud_transcribe::NEMOTRON_ENGLISH_MODEL
-    );
-    with_pinned_runtime_env(&config, || {
-        let settings = AppSettings {
-            stt_backend: "openai".to_owned(),
-            stt_provider: "nemotron".to_owned(),
-            // In-process, so `cloud_stt_missing_api_key` (which reads the
-            // live form, not the pinned config) does not fire first and
-            // mask the mismatch this test targets.
-            stt_base_url: "inproc://nemotron".to_owned(),
-            stt_model: crate::dictate::backends::cloud_transcribe::NEMOTRON_ENGLISH_MODEL
-                .to_owned(),
-            lang: "da".to_owned(),
-            ui_autostart_runtime: true,
-            ..AppSettings::default()
-        };
-        let mut app = test_app(settings);
-        app.background_task_label = Some(RUN_BENCHMARK_LABEL);
-        let baseline = app.runtime_error_revision;
-
-        app.poll_autostart_runtime();
-        app.poll_autostart_runtime();
-
-        assert!(
-            app.runtime_log.contains("[ui] auto-start skipped"),
-            "expected a logged skip reason, got: {}",
-            app.runtime_log
-        );
-        assert!(
-            app.runtime_log.contains("Nemotron English profile"),
-            "expected the profile/language mismatch message, got: {}",
-            app.runtime_log
-        );
-        // No start was requested, and — the whole point of this test — no
-        // error banner was raised at the user.
-        assert_eq!(app.runtime_error_revision, baseline);
-        assert_eq!(app.last_runtime_error, None);
-        assert!(app.settings_status.is_empty());
         assert_eq!(app.runtime_state, RuntimeState::Stopped);
     });
 }

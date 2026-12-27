@@ -43,7 +43,7 @@ fn parses_hidden_cloud_transcribe_subcommand() {
         "--api-key",
         "key",
         "--model",
-        "gpt-4o-mini-transcribe",
+        "gpt-transcribe",
         "--audio-wav-path",
         "audio.wav",
     ]);
@@ -52,7 +52,7 @@ fn parses_hidden_cloud_transcribe_subcommand() {
         Some(Command::CloudTranscribe {
             base_url: "https://api.openai.com/v1".to_owned(),
             api_key: "key".to_owned(),
-            model: "gpt-4o-mini-transcribe".to_owned(),
+            model: "gpt-transcribe".to_owned(),
             audio_wav_path: "audio.wav".to_owned(),
             language: String::new(),
             prompt: String::new(),

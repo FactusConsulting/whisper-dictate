@@ -136,27 +136,12 @@ fn run(args: DictateRunArgs) -> Result<()> {
         None => crate::config::load_raw_config()?,
     };
     let ambient_live_env = crate::config::ambient_live_runtime_env();
-    let runtime_env = crate::config::effective_runtime_env_from_raw(&raw_config);
-    let mut runtime = super::settings_snapshot::RuntimeSettingsSnapshot::from_pairs_with_ambient(
-        runtime_env,
-        |name| std::env::var(name).ok(),
-    )?;
-    if let Some(provider) = crate::config::explicit_stt_provider_from_raw(&raw_config) {
-        runtime.set_stt_provider(provider);
-    }
     let forced_live_env: std::collections::BTreeMap<String, String> =
         env_overrides.iter().cloned().collect();
-    for (name, value) in env_overrides {
-        runtime.set(name, value)?;
-    }
-    crate::runtime::cloud_api_keys::attach_cloud_api_keys(&mut runtime)?;
-    // Validate only after provider inference and CLI overlays have produced
-    // the final owned snapshot. In-process Nemotron consumes the local device
-    // setting even though it uses the `openai` engine selector, so the generic
-    // cloud exemption must not let an unavailable CUDA/Vulkan override reach
-    // backend construction.
-    validate_effective_runtime_settings(&runtime)?;
+    let runtime =
+        super::settings_snapshot::RuntimeSettingsSnapshot::from_config(&raw_config, env_overrides)?;
     let settings = runtime.settings();
+    settings.validate()?;
     let key_names = crate::hotkey::capture::split_key_names(&settings.key);
     let toggle_mode = settings.toggle_mode;
     if key_names.is_empty() {
@@ -314,16 +299,6 @@ fn run(args: DictateRunArgs) -> Result<()> {
     } else {
         Ok(())
     }
-}
-
-#[cfg_attr(
-    not(all(feature = "rust-hotkeys", feature = "rust-injection")),
-    allow(dead_code)
-)]
-fn validate_effective_runtime_settings(
-    runtime: &super::settings_snapshot::RuntimeSettingsSnapshot,
-) -> Result<()> {
-    runtime.settings().validate()
 }
 
 #[cfg_attr(

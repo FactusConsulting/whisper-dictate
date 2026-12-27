@@ -66,7 +66,7 @@ mod watcher;
 #[cfg(test)]
 mod tests;
 
-#[cfg(native_session)]
+#[cfg(feature = "whisper-rs-local")]
 pub(crate) use env::parse_idle_timeout_str;
 pub use env::{parse_idle_timeout_from_env, IDLE_UNLOAD_ENV};
 
@@ -249,7 +249,6 @@ impl IdleUnloadingModel<LocalWhisper> {
     }
 
     /// Build a lazy model with session-owned accelerator and decode options.
-    #[cfg(native_session)]
     pub(crate) fn for_local_whisper_with_policy(
         model: ResolvedModel,
         idle_timeout: Option<Duration>,

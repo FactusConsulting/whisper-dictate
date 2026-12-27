@@ -121,7 +121,7 @@ impl TranscribeError {
         }
     }
 
-    #[cfg(any(feature = "whisper-rs-local", feature = "nemotron-local"))]
+    #[cfg(feature = "whisper-rs-local")]
     pub(crate) fn from_backend_error(error: anyhow::Error) -> Self {
         error
             .downcast_ref::<crate::model_capacity::GpuMemoryShortfall>()
@@ -131,9 +131,24 @@ impl TranscribeError {
 }
 
 /// Backend boundary for transcription. Production impls live in
-/// `dictate::backends` (local whisper / nemotron, cloud); the test impl
+/// `dictate::backends` (local Whisper, cloud); the test impl
 /// in `session/tests_support.rs` returns canned results.
 pub trait TranscribeBackend {
+    /// Open a stream after resolving the press's profile. Previews are
+    /// display-only; `transcribe` supplies the sole authoritative result.
+    fn start_live(
+        &self,
+        _preview: std::sync::Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<(), TranscribeError> {
+        Ok(())
+    }
+
+    /// Enqueue accepted 16 kHz mono frames without waiting for the network.
+    fn push_live(&self, _pcm: &[f32]) {}
+
+    /// Discard any unfinished stream without committing its audio.
+    fn cancel_live(&self) {}
+
     /// Run inference on a mono PCM buffer at `sample_rate` Hz. The
     /// session always feeds 16 kHz mono (post-resample, post-channel-
     /// select) — `sample_rate` is passed explicitly so a future backend
@@ -434,6 +449,9 @@ pub enum SessionError {
         /// State the session was in when the duplicate `start()` arrived.
         state: SessionState,
     },
+    /// A streaming backend refused to start this recording.
+    #[error("live transcription could not start: {0}")]
+    LiveTranscription(String),
     /// An I/O write to the event-line writer failed.
     #[error("event writer I/O error: {0}")]
     Io(String),
