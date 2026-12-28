@@ -13,6 +13,8 @@ use super::feedback::{resolve_backend, run_feedback_self_test, FeedbackOptions, 
 
 #[test]
 fn crate_public_api_surface_is_reachable_through_module() {
+    // The runner reads the cue settings from the environment.
+    let _guard = crate::test_env_lock::lock_env();
     // Pin the public symbols the CLI dispatcher in `main.rs` uses. If any
     // one of these is renamed / moved the dispatcher's `use` statement
     // AND this test both break together — which is the discipline the
