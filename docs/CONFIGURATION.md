@@ -458,6 +458,8 @@ Notes:
 ### Recipe C — Post-processing (local Ollama or remote server)
 
 Post-processing is off by default. Enable it to rewrite the transcript after dictionary replacements.
+In the desktop app, open **Post-processing**, choose something other than **Off** under **Rewrite text**, then choose a provider.
+**Off** is `post_mode=raw`. Both settings must be set: `post_processor` alone changes nothing while the mode is `raw`.
 This example uses local Ollama. A remote Ollama server receives the transcript at the URL you configure.
 
 `config.json` (local Ollama):

@@ -2,54 +2,57 @@ pub(super) const GROQ_POST_MODEL_HELP: &str = "Groq chat model used for the opti
 use super::*;
 
 impl WhisperDictateApp {
-    /// The Post-processing tab. Shown in BOTH settings modes since #895's
-    /// sibling change: Simple keeps the two essential rows (`post_processor`
-    /// and `post_mode`, the only two marked `ui_simple` in
-    /// `settings_schema.json`) plus the cloud API-key block, which a cloud
-    /// processor cannot work without. Every other row is gated row-by-row on
-    /// its own `setting_visible`, exactly like the Speech and System tabs, so
-    /// a later schema flag flip needs no edit here.
+    /// The Post-processing tab. `post_mode` is the on/off choice: `raw` is
+    /// shown as "Off", and nothing else applies until another choice is made.
+    /// The provider is never picked automatically, because a cloud provider
+    /// receives the dictated text.
     pub(in crate::ui) fn post_processing_tab(&mut self, ui: &mut egui::Ui) {
         ui.heading("Post-processing");
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let previous_post_provider = PostProvider::from_settings(&self.settings);
-        // Everything below the "Post processor" selector only applies once a
-        // processor is chosen — grey it out and lock it while post is disabled.
-        let post_enabled = self.settings.post_processor != "none";
-        // Redaction applies only to text sent to a cloud processor.
-        let redaction_applies = self.settings.post_processor != "ollama";
         let language = self.settings.ui_language.clone();
         settings_grid("post_processing_settings")
             .show(ui, |ui| {
+                if setting_visible(mode, "post_mode") {
+                    combo_help_labeled(
+                        ui,
+                        "Rewrite text",
+                        &mut self.settings.post_mode,
+                        POST_MODE_OPTIONS,
+                        "What a language model does with your dictation before it is inserted. Clean up fixes punctuation, casing and obvious mistakes. The other choices also format the text for where you use it.",
+                    );
+                }
+                if matches!(self.settings.post_mode.trim(), "" | "raw") {
+                    return;
+                }
                 if setting_visible(mode, "post_processor") {
                     combo_help_labeled(
                         ui,
-                        "Post processor",
+                        "Provider",
                         &mut self.settings.post_processor,
                         POST_PROCESSOR_OPTIONS,
-                        "Optional second text pass after speech recognition, dictionary replacements and before final injection. none disables it; ollama uses a local chat model; groq/openai send the dictated text to a cloud chat model for cleanup or rewriting.",
+                        "Local Ollama runs on the server you configure. OpenAI and Groq receive the dictated text.",
                     );
                 }
-                if setting_visible(mode, "post_mode") {
-                    combo_enabled_short(
-                        ui,
-                        post_enabled,
-                        "Post mode",
-                        &mut self.settings.post_mode,
-                        &[
-                            "raw", "clean", "prompt", "terminal", "slack", "email", "bullets",
-                        ],
-                        "Controls what the post processor is allowed to do. raw bypasses post-processing and does not call the model; clean fixes punctuation/casing and obvious transcription artifacts; prompt rewrites for coding agents; terminal preserves commands and paths; slack/email/bullets format for those destinations.",
+                if self.settings.post_processor == "none" {
+                    ui.label("");
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Choose a provider. Until then your text is inserted unchanged.",
                     );
+                    ui.end_row();
+                    return;
                 }
+                // Redaction applies only to text sent to a cloud processor.
+                let redaction_applies = self.settings.post_processor != "ollama";
                 if setting_visible(mode, "post_model") {
-                    self.post_model_field(ui, post_enabled);
+                    self.post_model_field(ui);
                 }
                 let post_redact_terms_before = self.settings.post_redact_terms.clone();
                 if setting_visible(mode, "post_base_url") {
                     text_enabled(
                         ui,
-                        post_enabled,
+                        true,
                         "Post base URL",
                         &mut self.settings.post_base_url,
                         "Base URL for the post-processing provider. Ollama normally uses http://localhost:11434; Groq/OpenAI use OpenAI-compatible HTTPS endpoints.",
@@ -59,7 +62,7 @@ impl WhisperDictateApp {
                     numeric_enabled(
                         ui,
                         &language,
-                        post_enabled,
+                        true,
                         "post_timeout_ms",
                         "Post timeout ms",
                         &mut self.settings.post_timeout_ms,
@@ -70,7 +73,7 @@ impl WhisperDictateApp {
                     numeric_enabled(
                         ui,
                         &language,
-                        post_enabled,
+                        true,
                         "post_max_input_chars",
                         "Post max input chars",
                         &mut self.settings.post_max_input_chars,
@@ -81,7 +84,7 @@ impl WhisperDictateApp {
                     numeric_enabled(
                         ui,
                         &language,
-                        post_enabled,
+                        true,
                         "post_max_output_chars",
                         "Post max output chars",
                         &mut self.settings.post_max_output_chars,
@@ -96,16 +99,19 @@ impl WhisperDictateApp {
                 if redaction_applies && setting_visible(mode, "post_redact") {
                     checkbox_enabled(
                         ui,
-                        post_enabled,
+                        true,
                         "Cloud redaction",
                         &mut self.settings.post_redact,
                         "Before OpenAI-compatible post-processing, replace sensitive local text with placeholders and restore it afterward when possible.",
                     );
                 }
-                if redaction_applies && setting_visible(mode, "post_redact_terms") {
+                if redaction_applies
+                    && self.settings.post_redact
+                    && setting_visible(mode, "post_redact_terms")
+                {
                     text_enabled(
                         ui,
-                        post_enabled,
+                        true,
                         "Redaction terms",
                         &mut self.settings.post_redact_terms,
                         "Comma-separated names or terms to redact before cloud post-processing. Emails, phone numbers and common tokens are detected automatically.",
@@ -152,11 +158,11 @@ impl WhisperDictateApp {
         self.reload_post_api_key();
     }
 
-    fn post_model_field(&mut self, ui: &mut egui::Ui, enabled: bool) {
+    fn post_model_field(&mut self, ui: &mut egui::Ui) {
         match self.settings.post_processor.as_str() {
             "groq" => combo_enabled_labeled(
                 ui,
-                enabled,
+                true,
                 "Post model",
                 &mut self.settings.post_model,
                 GROQ_POST_MODELS,
@@ -164,7 +170,7 @@ impl WhisperDictateApp {
             ),
             "openai" => combo_enabled(
                 ui,
-                enabled,
+                true,
                 "Post model",
                 &mut self.settings.post_model,
                 OPENAI_POST_MODELS,
@@ -172,7 +178,7 @@ impl WhisperDictateApp {
             ),
             _ => text_enabled(
                 ui,
-                enabled,
+                true,
                 "Post model",
                 &mut self.settings.post_model,
                 "Model name for post-processing, for example an Ollama model.",

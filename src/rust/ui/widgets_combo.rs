@@ -128,18 +128,6 @@ pub(in crate::ui) fn combo_enabled(
     combo_enabled_w(ui, enabled, label, value, options, help, ComboWidth::Wide);
 }
 
-/// Narrow variant of [`combo_enabled`] for short-enum options.
-pub(in crate::ui) fn combo_enabled_short(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    label: &str,
-    value: &mut String,
-    options: &[&str],
-    help: &str,
-) {
-    combo_enabled_w(ui, enabled, label, value, options, help, ComboWidth::Short);
-}
-
 #[allow(clippy::too_many_arguments)] // a labelled, enabled, width-policy form row needs them
 fn combo_enabled_w(
     ui: &mut egui::Ui,

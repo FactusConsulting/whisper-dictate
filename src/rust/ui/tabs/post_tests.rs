@@ -24,6 +24,7 @@ fn app_in_mode(mode: SettingsMode, post_processor: &str) -> WhisperDictateApp {
     let mut app = test_app(AppSettings {
         ui_settings_mode: mode.id().to_owned(),
         post_processor: post_processor.to_owned(),
+        post_mode: "clean".to_owned(),
         ..AppSettings::default()
     });
     app.audio_devices_loaded = true;
@@ -52,8 +53,8 @@ fn simple_mode_renders_only_the_two_essential_post_rows() {
     // The heading and both essential rows are there, so the tab is never an
     // empty group box under a dangling heading.
     assert!(contains_text(&texts, "Post-processing"));
-    assert!(contains_text(&texts, "Post processor"));
-    assert!(contains_text(&texts, "Post mode"));
+    assert!(contains_text(&texts, "Provider"));
+    assert!(contains_text(&texts, "Rewrite text"));
     for hidden in ADVANCED_ONLY_POST_ROWS {
         assert!(
             !contains_text(&texts, hidden),
@@ -65,11 +66,16 @@ fn simple_mode_renders_only_the_two_essential_post_rows() {
 #[test]
 fn advanced_mode_still_renders_every_post_row() {
     let mut app = app_in_mode(SettingsMode::Advanced, "groq");
+    assert!(!contains_text(
+        &rendered_texts_for_tab(&mut app, Tab::Post),
+        "Redaction terms"
+    ));
+    app.settings.post_redact = true;
 
     let texts = rendered_texts_for_tab(&mut app, Tab::Post);
 
-    assert!(contains_text(&texts, "Post processor"));
-    assert!(contains_text(&texts, "Post mode"));
+    assert!(contains_text(&texts, "Provider"));
+    assert!(contains_text(&texts, "Rewrite text"));
     for visible in ADVANCED_ONLY_POST_ROWS {
         assert!(
             contains_text(&texts, visible),
@@ -88,6 +94,49 @@ fn local_post_processor_hides_cloud_redaction() {
     for hidden in ["Cloud redaction", "Redaction terms"] {
         assert!(!contains_text(&texts, hidden), "'{hidden}' is cloud-only");
     }
+}
+
+#[test]
+fn off_hides_every_other_row_in_both_modes_and_keeps_the_provider() {
+    for mode in [SettingsMode::Simple, SettingsMode::Advanced] {
+        for raw in ["raw", ""] {
+            let mut app = app_in_mode(mode, "groq");
+            app.settings.post_mode = raw.to_owned();
+
+            let texts = rendered_texts_for_tab(&mut app, Tab::Post);
+
+            assert!(contains_text(&texts, "Rewrite text"));
+            assert!(!texts.contains("Provider"));
+            for hidden in ADVANCED_ONLY_POST_ROWS.iter().chain(&["Post API key"]) {
+                assert!(!contains_text(&texts, hidden), "'{hidden}' while off");
+            }
+            assert_eq!(app.settings.post_processor, "groq");
+        }
+    }
+}
+
+#[test]
+fn turning_it_on_asks_for_a_provider_instead_of_choosing_one() {
+    let mut app = app_in_mode(SettingsMode::Advanced, "none");
+
+    let texts = rendered_texts_for_tab(&mut app, Tab::Post);
+
+    assert!(contains_text(&texts, "your text is inserted unchanged"));
+    assert!(!contains_text(&texts, "Post model"));
+    assert_eq!(app.settings.post_processor, "none");
+}
+
+#[test]
+fn every_configured_mode_has_a_label() {
+    let modes: Vec<_> = super::super::POST_MODE_OPTIONS
+        .iter()
+        .map(|(value, _)| *value)
+        .collect();
+    let schema = crate::config::runtime_settings()
+        .iter()
+        .find(|setting| setting.key == "post_mode")
+        .unwrap();
+    assert_eq!(modes, schema.choices);
 }
 
 /// The post-processing API-key block behaves like the STT one: shown in
