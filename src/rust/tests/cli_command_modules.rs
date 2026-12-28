@@ -12,3 +12,19 @@ fn groq_integration_tracks_the_extracted_command_families() {
         .lines()
         .any(|line| line.trim() == "- 'src/rust/cli/**'"));
 }
+
+/// The live test shares a small daily request quota.
+#[test]
+fn groq_integration_runs_daily_but_not_for_dependency_updates_or_pushes() {
+    let workflow =
+        include_str!("../../../.github/workflows/groq-integration-rust.yml").replace("\r\n", "\n");
+    assert!(workflow.contains("\n  schedule:\n    - cron: '"));
+    assert!(workflow.contains("\n  pull_request:\n    paths:\n"));
+    assert!(!workflow.contains("\n  push:"));
+    for dependency_file in ["src/rust/Cargo.toml'", "src/rust/Cargo.lock'"] {
+        assert!(!workflow.contains(&format!("- '{dependency_file}")));
+    }
+    for tested in ["src/rust/cloud_api/**", "src/rust/dictate/backends/**"] {
+        assert!(workflow.contains(&format!("- '{tested}'")));
+    }
+}
