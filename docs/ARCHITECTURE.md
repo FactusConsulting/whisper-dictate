@@ -236,6 +236,20 @@ events as
 Alongside the normal pipeline states, microphone status uses these stable
 states:
 
+A `status` event with `state="no_text"` ends a recording that produced no text.
+Its `reason` tells silence apart from failure:
+
+| `reason` | Meaning |
+|---|---|
+| `no_audio`, `too_short` | Nothing usable was recorded; no transcription was attempted. |
+| `too_quiet`, `no_speech` | The audio gate or the transcript filter found no speech. |
+| `empty` | Transcription succeeded but returned no text. |
+| `transcription_failed` | The model or provider request failed. `error` has the full cause, such as `HTTP 429 ...`. |
+| `insufficient_gpu_memory` | The local model did not fit in free GPU memory. `error` has the amounts. |
+
+`error` is present only for the last two. Its wording is for people and can
+change; match on `reason`.
+
 - `audio-fallback`: the configured microphone could not be opened when a
   recording started, so the system-default microphone is used for that
   recording; it is announced once until the configured microphone works again;
