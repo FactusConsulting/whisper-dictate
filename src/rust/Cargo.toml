@@ -194,7 +194,7 @@ arboard = { version = "3.6", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Global shortcuts and the focused selection via AT-SPI.
-x11rb = { version = "0.13", optional = true }
+x11rb = { version = "0.14", optional = true }
 zbus = { version = "5.19", optional = true }
 async-io = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
