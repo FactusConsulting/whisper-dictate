@@ -104,7 +104,7 @@ fn hidden_pending_edit_keys_finds_an_edit_to_an_advanced_field() {
     assert_eq!(hidden, vec!["device".to_owned()]);
 }
 
-/// `reset_current_tab_settings` on an advanced-only tab (Quality,
+/// `reset_current_tab_settings` on an advanced-only tab (Dictionary,
 /// entirely hidden in Simple mode — so this can only happen from Advanced)
 /// records an explicit nullable-clear intent for a field that was ALREADY
 /// an empty string in both `settings` and `saved_settings`. The value
@@ -118,9 +118,9 @@ fn hidden_pending_edit_keys_finds_an_explicit_clear_with_no_value_diff() {
     let mut app = test_app(AppSettings::default());
     assert_eq!(app.settings.initial_prompt, "");
     assert_eq!(app.saved_settings.initial_prompt, "");
-    app.selected_tab = Tab::Quality;
+    app.selected_tab = Tab::Dictionary;
 
-    // Only reachable from Advanced mode, since Quality is hidden entirely
+    // Only reachable from Advanced mode, since Dictionary is hidden entirely
     // in Simple mode.
     app.reset_current_tab_settings();
     assert_eq!(

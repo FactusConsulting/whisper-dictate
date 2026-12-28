@@ -143,9 +143,9 @@ impl WhisperDictateApp {
         }
         checkbox_help(
             ui,
-            "Toggle mode",
+            "Press to start, press to stop",
             &mut self.settings.toggle_mode,
-            "Toggle mode: press the hotkey to start recording, press again to stop and transcribe — instead of holding it.",
+            "Press the shortcut once to start recording and once more to stop, instead of holding it.",
         );
     }
 
