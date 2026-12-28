@@ -650,6 +650,32 @@ fn gpu_memory_status_log_shows_actionable_card_in_both_modes() {
 }
 
 #[test]
+fn failed_transcription_shows_the_provider_error_instead_of_no_speech() {
+    let body = "{\n \"error\": {\n  \"message\": \"Limit 100, Used 100.\"\n }\n}";
+    let line = worker_status_log_line(&WorkerEvent {
+        event: "status".to_owned(),
+        state: Some("no_text".to_owned()),
+        payload: serde_json::json!({
+            "reason": "transcription_failed",
+            "error": format!("cloud transcription failed: HTTP 429 (retry after 30s): {body}"),
+            "recording_s": 1.0,
+        }),
+    })
+    .unwrap();
+    assert_eq!(line.lines().count(), 1);
+    for mode in [LogViewMode::Minimal, LogViewMode::Diagnostic] {
+        let cards = runtime_log_cards(&line, mode);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].title, "Speech provider limit reached");
+        assert_eq!(cards[0].badge, "Error");
+        assert_eq!(
+            cards[0].detail,
+            "Try again in 30 seconds. Limit 100, Used 100."
+        );
+    }
+}
+
+#[test]
 fn no_text_card_not_swallowed_by_structured_utterance_suppression() {
     // When a structured utterance IS present in the log, no_text cards from a
     // different (failed) press must still appear — they are not [post]/detail lines.

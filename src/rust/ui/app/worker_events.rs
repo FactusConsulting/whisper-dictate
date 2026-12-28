@@ -255,7 +255,11 @@ impl WhisperDictateApp {
                 self.last_runtime_error = error;
             }
             "no_text" => {
-                if let Some(error) = worker_event_string(&event.payload, "error") {
+                if let Some(mut error) = worker_event_string(&event.payload, "error") {
+                    if event.payload["reason"] == "transcription_failed" {
+                        let failure = TranscriptionFailure::from_error(&error);
+                        error = format!("{}. {}", failure.title, failure.detail);
+                    }
                     self.last_injection_failed = true;
                     self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
                     self.last_runtime_error_from_runtime = false;

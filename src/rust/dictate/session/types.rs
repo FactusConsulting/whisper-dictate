@@ -89,7 +89,8 @@ pub struct TranscribeResult {
 /// session translates each into a no-text event with its reason token.
 #[derive(Debug, thiserror::Error)]
 pub enum TranscribeError {
-    /// Model invocation itself failed (emitted as `reason="no_speech"`).
+    /// The model or provider request failed (emitted as
+    /// `reason="transcription_failed"` with the error text).
     #[error("transcribe backend error: {0}")]
     Backend(String),
     /// A local speech model could not reserve enough free GPU memory.
@@ -492,7 +493,9 @@ pub enum UtteranceOutcome {
     /// hallucination, too-quiet gate, …). Emits `no_text` with the
     /// matching reason token.
     NoText {
-        /// Reason token surfaced on the worker event — `"no_speech"`,        /// `"empty"`, `"too_quiet"`.
+        /// Reason token surfaced on the worker event — `"no_speech"`,
+        /// `"empty"`, `"too_quiet"`, `"transcription_failed"`,
+        /// `"insufficient_gpu_memory"`.
         reason: &'static str,
     },
     /// Transcription succeeded and the text was injected. The session

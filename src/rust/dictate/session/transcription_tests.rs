@@ -26,8 +26,7 @@ fn failed_transcription_still_emits_processing_done_cue() {
 }
 
 #[test]
-fn transcribe_error_emits_no_text_no_speech() {
-    // Generic model errors retain the no-speech contract.
+fn transcribe_error_is_not_reported_as_missing_speech() {
     let transcribe = TestTranscribe::returning_error("model panicked");
     let inject = TestInject::new();
     let (s, _, _guard) = session(transcribe, inject);
@@ -35,7 +34,7 @@ fn transcribe_error_emits_no_text_no_speech() {
     assert!(matches!(
         outcome,
         UtteranceOutcome::NoText {
-            reason: "no_speech"
+            reason: "transcription_failed"
         }
     ));
     assert!(s.inject_backend().injected.borrow().is_empty());
@@ -44,7 +43,11 @@ fn transcribe_error_emits_no_text_no_speech() {
         .filter(|e| e.get("state").and_then(|s| s.as_str()) == Some("no_text"))
         .collect();
     assert_eq!(no_text.len(), 1);
-    assert_eq!(no_text[0]["reason"], "no_speech");
+    assert_eq!(no_text[0]["reason"], "transcription_failed");
+    assert!(no_text[0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("model panicked"));
 }
 
 #[test]

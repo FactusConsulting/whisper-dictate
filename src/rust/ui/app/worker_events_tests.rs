@@ -225,6 +225,29 @@ fn gpu_memory_no_text_error_remains_visible_through_ready() {
 }
 
 #[test]
+fn failed_transcription_shows_a_readable_status_through_ready() {
+    let mut app = test_app(AppSettings::default());
+    for (state, payload) in [
+        (
+            "no_text",
+            json!({"reason": "transcription_failed", "error": "cloud transcription failed: HTTP 401"}),
+        ),
+        ("ready", json!({})),
+    ] {
+        app.update_worker_status(&WorkerEvent {
+            event: "status".to_owned(),
+            state: Some(state.to_owned()),
+            payload,
+        });
+    }
+
+    assert_eq!(
+        app.last_runtime_error.as_deref(),
+        Some("API key rejected. Check the key in Speech settings.")
+    );
+}
+
+#[test]
 fn injection_error_survives_the_following_ready_event() {
     let mut app = test_app(AppSettings::default());
     app.handle_worker_event(&WorkerEvent {

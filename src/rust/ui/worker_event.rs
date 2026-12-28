@@ -56,7 +56,11 @@ pub(in crate::ui) fn worker_status_log_line(event: &WorkerEvent) -> Option<Strin
                 continue;
             }
         }
-        if let Some(value) = worker_event_string(&event.payload, key) {
+        if let Some(mut value) = worker_event_string(&event.payload, key) {
+            if key == "error" {
+                // Provider error bodies can span lines; a log entry cannot.
+                value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            }
             line.push(' ');
             line.push_str(key);
             line.push('=');
