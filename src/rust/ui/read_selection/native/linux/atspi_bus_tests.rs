@@ -5,7 +5,8 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
-use zbus::blocking::object_server::InterfaceRef;
+use zbus::block_on;
+use zbus::object_server::InterfaceRef;
 
 use super::*;
 
@@ -81,7 +82,7 @@ impl Drop for Daemon {
 }
 
 struct Desktop {
-    server: zbus::blocking::Connection,
+    server: Connection,
     address: String,
     _daemon: Daemon,
     _directory: tempfile::TempDir,
@@ -106,18 +107,17 @@ impl Desktop {
             .next()
             .expect("private bus address")
             .unwrap();
-        let server = zbus::blocking::connection::Builder::address(address.as_str())
-            .unwrap()
-            .name("org.a11y.Bus")
-            .unwrap()
-            .name("org.a11y.atspi.Registry")
-            .unwrap()
-            .name("org.example.Editor")
-            .unwrap()
-            .serve_at("/org/a11y/bus", Launcher(address.clone()))
-            .unwrap()
-            .build()
-            .unwrap();
+        // zbus keeps serving this connection from a helper thread after
+        // `block_on` returns.
+        let server = block_on(
+            zbus::connection::Builder::address(address.as_str())
+                .name("org.a11y.Bus")
+                .name("org.a11y.atspi.Registry")
+                .name("org.example.Editor")
+                .serve_at("/org/a11y/bus", Launcher(address.clone()))
+                .build(),
+        )
+        .unwrap();
         let desktop = Self {
             server,
             address,
@@ -149,11 +149,11 @@ impl Desktop {
             role: 61,
             children,
         };
-        self.server.object_server().at(path, node).unwrap();
+        block_on(self.server.object_server().at(path, node)).unwrap();
     }
 
     fn accessible(&self, path: &str) -> InterfaceRef<Accessible> {
-        self.server.object_server().interface(path).unwrap()
+        block_on(self.server.object_server().interface(path)).unwrap()
     }
 
     fn expose_text(&self) -> InterfaceRef<Text> {
@@ -162,12 +162,12 @@ impl Desktop {
             shorten_on_read: false,
             reads: 0,
         };
-        self.server.object_server().at("/entry", text).unwrap();
-        self.server.object_server().interface("/entry").unwrap()
+        block_on(self.server.object_server().at("/entry", text)).unwrap();
+        block_on(self.server.object_server().interface("/entry")).unwrap()
     }
 
     fn read_at(&self, at: Instant) -> Result<String> {
-        let session = zbus::connection::Builder::address(self.address.as_str()).unwrap();
+        let session = zbus::connection::Builder::address(self.address.as_str());
         selection_from(&Press { at }, session.build())
     }
 
@@ -181,7 +181,7 @@ fn reads_only_the_selected_unicode_characters_in_the_active_window() {
     let desktop = Desktop::new();
     let text = desktop.expose_text();
     assert_eq!(desktop.read().as_deref(), Ok("Læs 山"));
-    assert_eq!(text.get().reads, 1);
+    assert_eq!(block_on(text.get()).reads, 1);
 }
 
 #[test]
@@ -192,20 +192,20 @@ fn expired_shortcut_cannot_read_the_current_selection() {
         desktop.read_at(Instant::now() - Duration::from_secs(3)),
         Err(STALE)
     );
-    assert_eq!(text.get().reads, 0);
+    assert_eq!(block_on(text.get()).reads, 0);
 }
 
 #[test]
 fn refuses_non_text_controls_and_never_fetches_password_contents() {
     let desktop = Desktop::new();
     let entry = desktop.accessible("/entry");
-    entry.get_mut().role = 43; // Push button, no Text interface.
+    block_on(entry.get_mut()).role = 43; // Push button, no Text interface.
     assert_eq!(desktop.read(), Err(NO_SELECTION));
 
-    entry.get_mut().role = 40; // Password fields may still expose Text.
+    block_on(entry.get_mut()).role = 40; // Password fields may still expose Text.
     let text = desktop.expose_text();
     assert_eq!(desktop.read(), Err(NO_SELECTION));
-    assert_eq!(text.get().reads, 0);
+    assert_eq!(block_on(text.get()).reads, 0);
 }
 
 #[test]
@@ -213,16 +213,16 @@ fn ambiguous_window_or_missing_focus_state_cannot_disclose_text() {
     let desktop = Desktop::new();
     let text = desktop.expose_text();
     let background = desktop.accessible("/background");
-    background.get_mut().state[0] = 1 << 1;
+    block_on(background.get_mut()).state[0] = 1 << 1;
     assert_eq!(desktop.read(), Err(NO_SELECTION));
-    background.get_mut().state[0] = 0;
+    block_on(background.get_mut()).state[0] = 0;
 
     let entry = desktop.accessible("/entry");
     for state in [vec![], vec![0, 1 << 12]] {
-        entry.get_mut().state = state;
+        block_on(entry.get_mut()).state = state;
         assert_eq!(desktop.read(), Err(NO_SELECTION));
     }
-    assert_eq!(text.get().reads, 0);
+    assert_eq!(block_on(text.get()).reads, 0);
 }
 
 #[test]
@@ -230,17 +230,17 @@ fn missing_multiple_and_invalid_ranges_are_rejected_before_fetching_text() {
     let desktop = Desktop::new();
     let text = desktop.expose_text();
     for selections in [vec![], vec![(0, 1), (3, 8)], vec![(0, -1)], vec![(8, 3)]] {
-        text.get_mut().selections = selections;
+        block_on(text.get_mut()).selections = selections;
         assert_eq!(desktop.read(), Err(NO_SELECTION));
     }
-    assert_eq!(text.get().reads, 0);
+    assert_eq!(block_on(text.get()).reads, 0);
 }
 
 #[test]
 fn discards_text_if_the_selection_changes_during_the_read() {
     let desktop = Desktop::new();
     let text = desktop.expose_text();
-    text.get_mut().shorten_on_read = true;
+    block_on(text.get_mut()).shorten_on_read = true;
     assert_eq!(desktop.read(), Err(NO_SELECTION));
-    assert_eq!(text.get().reads, 1);
+    assert_eq!(block_on(text.get()).reads, 1);
 }
