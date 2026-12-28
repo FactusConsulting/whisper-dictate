@@ -70,7 +70,7 @@ impl WhisperDictateApp {
         let raw = self.settings.metrics_jsonl.trim();
         if raw.is_empty() {
             self.metrics_preview.clear();
-            self.settings_status = "Metrics JSONL path is unset.".to_owned();
+            self.settings_status = "The metrics file path is empty.".to_owned();
             return;
         }
         let path = std::path::PathBuf::from(raw);
@@ -98,7 +98,7 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn open_metrics(&mut self) {
         let raw = self.settings.metrics_jsonl.trim();
         if raw.is_empty() {
-            self.settings_status = "Metrics JSONL path is unset.".to_owned();
+            self.settings_status = "The metrics file path is empty.".to_owned();
             return;
         }
         match config::open_existing_path(raw) {

@@ -65,20 +65,24 @@ impl WhisperDictateApp {
                     &mut self.settings.min_snr_db,
                     "Minimum signal-to-noise ratio accepted before transcription.",
                 );
-                checkbox_help(
-                    ui,
-                    "Audio ducking",
-                    &mut self.settings.audio_ducking,
-                    "Windows-only: temporarily lowers other app audio while recording, then restores it.",
-                );
-                numeric_help(
-                    ui,
-                    &language,
-                    "audio_ducking_level",
-                    "Audio ducking level",
-                    &mut self.settings.audio_ducking_level,
-                    "Target volume for other apps while recording. 0.25 means 25%.",
-                );
+                if cfg!(windows) {
+                    checkbox_help(
+                        ui,
+                        "Audio ducking",
+                        &mut self.settings.audio_ducking,
+                        "Temporarily lowers other app audio while recording, then restores it.",
+                    );
+                    if self.settings.audio_ducking {
+                        numeric_help(
+                            ui,
+                            &language,
+                            "audio_ducking_level",
+                            "Audio ducking level",
+                            &mut self.settings.audio_ducking_level,
+                            "Target volume for other apps while recording. 0.25 means 25%.",
+                        );
+                    }
+                }
             },
         );
 

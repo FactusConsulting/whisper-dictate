@@ -210,9 +210,9 @@ impl WhisperDictateApp {
                 ui,
                 "Feedback sounds",
                 &mut self.settings.feedback_sounds,
-                "Enable audible cues. Individual recording events can be switched off below.",
+                "Enable audible cues. Turn this on to choose the individual cues.",
             );
-            if setting_visible(mode, "feedback_start") {
+            if self.settings.feedback_sounds && setting_visible(mode, "feedback_start") {
                 checkbox_help(
                     ui,
                     "Recording starts",
@@ -220,7 +220,7 @@ impl WhisperDictateApp {
                     "Play the start cue after recording opens.",
                 );
             }
-            if setting_visible(mode, "feedback_stop") {
+            if self.settings.feedback_sounds && setting_visible(mode, "feedback_stop") {
                 checkbox_help(
                     ui,
                     "Recording stops",
@@ -228,7 +228,7 @@ impl WhisperDictateApp {
                     "Play the stop cue when recording ends or is cancelled.",
                 );
             }
-            if setting_visible(mode, "feedback_done") {
+            if self.settings.feedback_sounds && setting_visible(mode, "feedback_done") {
                 checkbox_help(
                     ui,
                     "Processing completes",
@@ -267,24 +267,21 @@ impl WhisperDictateApp {
                 &mut self.settings.update_check,
                 ui_text(&language, UiTextKey::UpdateCheckHelp),
             );
-            // Interval is only meaningful while the check is enabled.
-            if setting_visible(mode, "update_check_interval_minutes") {
-                numeric_enabled(
+            if self.settings.update_check && setting_visible(mode, "update_check_interval_minutes")
+            {
+                numeric_help(
                     ui,
                     &language,
-                    self.settings.update_check,
                     "update_check_interval_minutes",
                     ui_text(&language, UiTextKey::UpdateCheckInterval),
                     &mut self.settings.update_check_interval_minutes,
                     ui_text(&language, UiTextKey::UpdateCheckIntervalHelp),
                 );
             }
-            // Opt-in to release-candidate notifications. Only meaningful while the
-            // check is enabled, so it greys out alongside the interval field.
-            if setting_visible(mode, "update_include_prereleases") {
-                checkbox_enabled(
+            // Opt-in to release-candidate notifications.
+            if self.settings.update_check && setting_visible(mode, "update_include_prereleases") {
+                checkbox_help(
                     ui,
-                    self.settings.update_check,
                     ui_text(&language, UiTextKey::UpdateIncludePrereleases),
                     &mut self.settings.update_include_prereleases,
                     ui_text(&language, UiTextKey::UpdateIncludePrereleasesHelp),
@@ -331,7 +328,7 @@ impl WhisperDictateApp {
         mode: SettingsMode,
     ) {
         let show_json = setting_visible(mode, "json_output");
-        let show_metrics = setting_visible(mode, "metrics_jsonl");
+        let show_metrics = self.settings.inject_json && setting_visible(mode, "metrics_jsonl");
         let show_local_only = setting_visible(mode, "local_only");
         if !show_json && !show_metrics && !show_local_only {
             return;
@@ -345,20 +342,28 @@ impl WhisperDictateApp {
         let metrics_path_hint = default_metrics_jsonl_path(&self.config_path);
         settings_grid("system_integration_settings").show(ui, |ui| {
             if show_json {
+                let was_enabled = self.settings.inject_json;
                 checkbox_help(
                     ui,
-                    "JSON stdout",
+                    "Save metrics",
                     &mut self.settings.inject_json,
-                    "Emit structured JSON events to stdout in addition to normal logs. This also gates the Metrics JSONL file — metrics are only written while this is enabled.",
+                    "Append one JSON line per dictation, including its text, to the metrics file. The same line is printed when the app runs from a terminal.",
                 );
+                // The runtime writes metrics only when a path is set, too.
+                if !was_enabled
+                    && self.settings.inject_json
+                    && self.settings.metrics_jsonl.trim().is_empty()
+                {
+                    self.use_default_metrics_jsonl_path();
+                }
             }
             if show_metrics {
                 let metrics_jsonl_before = self.settings.metrics_jsonl.clone();
                 text_help_hint(
                     ui,
-                    "Metrics JSONL",
+                    "Metrics file",
                     &mut self.settings.metrics_jsonl,
-                    "Path for appending transcription metrics as JSONL. Metrics are only written while \"JSON stdout\" is enabled. An empty value keeps metrics-file output disabled.",
+                    "Where metrics are saved. An empty path saves nothing.",
                     &metrics_path_hint,
                 );
                 let metrics_jsonl_after = self.settings.metrics_jsonl.clone();
