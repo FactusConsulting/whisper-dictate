@@ -17,6 +17,7 @@ mod hviske;
 mod log_card;
 #[cfg(test)]
 mod log_card_tests;
+mod mic_calibration;
 mod mic_meter;
 mod output;
 #[cfg(test)]
@@ -76,6 +77,7 @@ mod whisper_models;
 // reach it via `super::*`). The pure classifier + parts builder it wraps are
 // unit-tested inside the module itself.
 pub(in crate::ui) use api_check_indicator::render_api_check_indicator;
+pub(in crate::ui) use mic_calibration::{MicCalibration, CALIBRATE_MICROPHONE_LABEL};
 // Log-card render widgets used by the runtime tab; re-exported into the `tabs`
 // root so `runtime` (and any future tab) can reach them via `super::*`.
 #[cfg(test)]

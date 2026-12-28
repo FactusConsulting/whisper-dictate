@@ -43,6 +43,7 @@ impl WhisperDictateApp {
             LIST_AUDIO_DEVICES_LABEL => self.apply_audio_device_listing(&result),
             LIST_WINDOWS_LABEL => self.apply_window_listing(&result),
             TEST_AUDIO_DEVICE_LABEL => self.apply_device_test(&result),
+            CALIBRATE_MICROPHONE_LABEL => self.apply_mic_calibration(&result),
             RECORD_CORPUS_ITEM_LABEL => self.apply_corpus_record(&result),
             DOCTOR_LABEL => self.apply_doctor(&result),
             RUN_BENCHMARK_LABEL => self.apply_benchmark_results(&result),

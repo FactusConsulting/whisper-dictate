@@ -176,6 +176,12 @@ fn handle_microphone_with(
     report(&calibration, json)
 }
 
+/// Record from `device` and analyse it, for callers that show the result
+/// themselves.
+pub(crate) fn measure_microphone(device: &str, seconds: f64) -> Result<CalibrationReport> {
+    analyze(&capture_microphone(device, seconds)?)
+}
+
 #[cfg(feature = "audio-capture")]
 fn capture_microphone(device: &str, seconds: f64) -> Result<Vec<f32>> {
     crate::dictate::mic::capture_pcm_for(device, seconds, MIN_MIC_SECONDS)
