@@ -493,6 +493,10 @@ jobs:
         if: env.RUN_RUST == 'true' && runner.os == 'Linux' && matrix.profile.id == 'shipping'
         env:
           CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target
+          # Linking the instrumented test binaries in parallel with full debug
+          # info peaks near 12 GB. Line tables are enough for backtraces.
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
         run: cargo llvm-cov nextest --manifest-path src/rust/Cargo.toml --locked -p whisper-dictate-app --profile ci -E 'not(binary(=repository_policy))' --no-default-features --features shipping --lcov --output-path "$GITHUB_WORKSPACE/lcov.info"
       - name: Normalize LCOV source paths to repo root
         # Sonar resolves LCOV `SF:` paths against the project base dir, so they
