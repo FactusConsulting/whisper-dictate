@@ -13,6 +13,25 @@ fn openai_hints(settings: &AppSettings) -> bool {
         )
 }
 
+/// Load the settings at launch. Without a config file this is a new user, who
+/// starts in Simple mode. The choice is stored at once: other switches save
+/// themselves, and a file without a mode means Advanced.
+pub(super) fn startup_settings() -> Result<(AppSettings, Option<String>)> {
+    let path = config::config_path();
+    let is_new_user = !path.exists();
+    if is_new_user {
+        let mode = SettingsMode::Simple.id();
+        if let Err(error) = config::set_raw_string_key("ui_settings_mode", mode, &path) {
+            eprintln!("[ui] could not store the settings mode: {error}");
+        }
+    }
+    let (mut settings, warning) = editable_settings()?;
+    if is_new_user {
+        settings.ui_settings_mode = SettingsMode::Simple.id().to_owned();
+    }
+    Ok((settings, warning))
+}
+
 /// Recover only the speech selection in the editor. The runtime still rejects
 /// the on-disk provider until the user saves a supported choice.
 pub(super) fn editable_settings() -> Result<(AppSettings, Option<String>)> {

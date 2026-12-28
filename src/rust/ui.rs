@@ -587,7 +587,7 @@ struct WhisperDictateApp {
 impl Default for WhisperDictateApp {
     fn default() -> Self {
         let mut explicit_nullable_clears = std::collections::BTreeSet::new();
-        let (settings, settings_status) = match settings_state::editable_settings() {
+        let (settings, settings_status) = match settings_state::startup_settings() {
             Ok((settings, warning)) => {
                 if warning.is_some() {
                     explicit_nullable_clears.insert("stt_model".into());

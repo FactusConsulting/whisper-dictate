@@ -80,7 +80,9 @@ cloud provider, model, cloud API key, language, push-to-talk key, microphone
 post API key (Post tab), and UI language/theme plus the
 "start dictation on launch" toggle (System tab) —
 and hides the Quality, Dictionary, and Profiles tabs entirely.
-**Advanced** (the default) shows every setting that applies to the selected
+New users start in Simple: the app stores `simple` when it first starts without a
+`config.json`. An existing file without the key means Advanced.
+**Advanced** shows every setting that applies to the selected
 engine. Settings that depend on a switch, such as the metrics file or the
 history limits, are shown while that switch is on. In both modes, local Whisper
 settings are hidden while a cloud engine is selected, and cloud speech settings

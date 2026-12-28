@@ -399,3 +399,41 @@ fn set_settings_mode_leaves_the_saved_snapshot_stale_when_the_write_fails() {
         app.settings_status
     );
 }
+
+#[test]
+fn only_a_new_user_starts_in_simple_mode_and_stays_there() {
+    let _lock = crate::test_env_lock::lock_env();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("new").join("config.json");
+    let _config_guard = EnvVarGuard::set("VOICEPI_CONFIG", &config.to_string_lossy());
+    let mode = || {
+        super::settings_state::startup_settings()
+            .unwrap()
+            .0
+            .ui_settings_mode
+    };
+
+    assert_eq!(mode(), "simple");
+    // A switch that saves itself must not turn the next launch into Advanced.
+    config::set_value("ui_autostart_runtime", "1", &config).unwrap();
+    assert_eq!(mode(), "simple");
+
+    // An existing config without a stored mode keeps showing everything.
+    std::fs::write(&config, r#"{"lang":"da"}"#).unwrap();
+    assert_eq!(mode(), "advanced");
+    let kept = std::fs::read_to_string(&config).unwrap();
+    assert_eq!(kept, r#"{"lang":"da"}"#);
+}
+
+#[test]
+fn a_new_user_starts_in_simple_mode_even_if_the_config_cannot_be_written() {
+    let _lock = crate::test_env_lock::lock_env();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    // The parent is a file, so the config directory cannot be created.
+    let config = file.path().join("config.json");
+    let _config_guard = EnvVarGuard::set("VOICEPI_CONFIG", &config.to_string_lossy());
+
+    let (settings, _) = super::settings_state::startup_settings().unwrap();
+
+    assert_eq!(settings.ui_settings_mode, "simple");
+}
