@@ -596,6 +596,10 @@ fn no_text_card(line: &str, diagnostic: bool) -> Option<RuntimeLogCard> {
                 .unwrap_or("Free GPU memory, choose a smaller model, or use a hosted provider.")
                 .to_owned(),
         ),
+        "transcription_failed" => {
+            let failure = TranscriptionFailure::from_error(error.unwrap_or_default());
+            (failure.title, "Error", failure.detail)
+        }
         _ => {
             let title = match reason {
                 "no_audio" => "No audio captured",
@@ -607,7 +611,7 @@ fn no_text_card(line: &str, diagnostic: bool) -> Option<RuntimeLogCard> {
             (title, "No text", format!("reason={reason}"))
         }
     };
-    if reason != "insufficient_gpu_memory" {
+    if !matches!(reason, "insufficient_gpu_memory" | "transcription_failed") {
         if let Some(rs_token) = extract_metric_token(fields, "recording_s=") {
             detail.push_str("  ");
             detail.push_str(rs_token);

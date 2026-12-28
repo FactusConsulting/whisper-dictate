@@ -9,7 +9,7 @@
 //! - `start()` while active is an error (epoch NOT bumped, state
 //!   unchanged);
 //! - `stop_and_transcribe()` while idle is a silent no-op;
-//! - transcribe-error → no_text/no_speech;
+//! - transcribe-error → no_text/transcription_failed;
 //! - empty transcribe result → no_text/empty;
 //! - the opening → recording transition shape is exact;
 //! - cancel-while-idle is a silent no-op;

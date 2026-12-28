@@ -57,7 +57,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
                 let reason = if matches!(cause, TranscribeError::GpuMemory(_)) {
                     "insufficient_gpu_memory"
                 } else {
-                    "no_speech"
+                    "transcription_failed"
                 };
                 wire::emit_no_text_with_output(
                     writer,
