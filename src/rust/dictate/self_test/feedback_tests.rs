@@ -47,6 +47,7 @@ fn resolve_backend_returns_one_of_the_documented_labels() {
 
 #[test]
 fn zero_delay_options_are_infallible() {
+    let _guard = crate::test_env_lock::lock_env();
     // A 0 ms delay is the CI-fast path; selected cues remain reportable.
     let opts = FeedbackOptions {
         delay: Duration::from_millis(0),
