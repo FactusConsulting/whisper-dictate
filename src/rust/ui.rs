@@ -261,10 +261,19 @@ const CLOUD_PROVIDER_OPTIONS: &[(&str, &str)] = &[
     ("custom", "Custom (OpenAI-compatible)"),
 ];
 const POST_PROCESSOR_OPTIONS: &[(&str, &str)] = &[
-    ("none", "Disabled"),
+    ("none", "Choose a provider"),
     ("ollama", "Local Ollama"),
     ("openai", "OpenAI"),
     ("groq", "Groq"),
+];
+const POST_MODE_OPTIONS: &[(&str, &str)] = &[
+    ("raw", "Off"),
+    ("clean", "Clean up"),
+    ("prompt", "Prompt for a coding assistant"),
+    ("terminal", "Terminal command"),
+    ("slack", "Slack message"),
+    ("email", "Email"),
+    ("bullets", "Bullet list"),
 ];
 const GROQ_POST_MODELS: &[(&str, &str)] = GROQ_POST_MODEL_OPTIONS;
 const OPENAI_POST_MODELS: &[&str] = &["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"];

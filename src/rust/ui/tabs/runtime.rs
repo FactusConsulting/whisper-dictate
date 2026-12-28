@@ -287,7 +287,16 @@ impl WhisperDictateApp {
                 metric_box(
                     ui,
                     "Post",
-                    empty_as_disabled(&self.settings.post_processor),
+                    empty_as_disabled(
+                        if post_processing_enabled(
+                            &self.settings.post_processor,
+                            &self.settings.post_mode,
+                        ) {
+                            &self.settings.post_processor
+                        } else {
+                            ""
+                        },
+                    ),
                     palette,
                 )
                 .on_hover_text("The active post-processing provider (see the Post tab).");
