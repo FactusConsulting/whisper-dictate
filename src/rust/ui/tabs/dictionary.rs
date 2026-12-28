@@ -17,6 +17,15 @@ impl WhisperDictateApp {
         let language = self.settings.ui_language.clone();
         settings_grid("dictionary_settings")
             .show(ui, |ui| {
+                checkbox_help(
+                    ui,
+                    "Dictionary enabled",
+                    &mut self.settings.dictionary_enabled,
+                    "Enable prompt-term injection and replacement cleanup from the dictionary.",
+                );
+                if !self.settings.dictionary_enabled {
+                    return;
+                }
                 let dictionary_before = self.settings.dictionary.clone();
                 text_help(
                     ui,
@@ -29,12 +38,6 @@ impl WhisperDictateApp {
                     "dictionary",
                     &dictionary_before,
                     &dictionary_after,
-                );
-                checkbox_help(
-                    ui,
-                    "Dictionary enabled",
-                    &mut self.settings.dictionary_enabled,
-                    "Enable prompt-term injection and replacement cleanup from the dictionary.",
                 );
                 numeric_help(
                     ui,

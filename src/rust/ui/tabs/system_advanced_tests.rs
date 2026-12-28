@@ -39,8 +39,8 @@ fn simple_mode_renders_only_startup_and_appearance() {
         "Feedback sounds",
         "Check for updates",
         "Diagnostics",
-        "JSON stdout",
-        "Metrics JSONL",
+        "Save metrics",
+        "Metrics file",
         "Local only",
     ] {
         assert!(
@@ -66,8 +66,7 @@ fn advanced_mode_renders_every_system_section() {
         "Feedback sounds",
         "Check for updates",
         "Diagnostics",
-        "JSON stdout",
-        "Metrics JSONL",
+        "Save metrics",
         "Local only",
         "Start dictation on launch",
     ] {
@@ -120,4 +119,33 @@ fn simple_mode_hides_the_maintenance_cluster_with_no_active_batch() {
     let texts = rendered_texts_for_tab(&mut app, Tab::System);
 
     assert!(!contains_text(&texts, "Item 1 of"));
+}
+
+#[test]
+fn dependent_system_rows_appear_only_while_their_switch_is_on() {
+    const FEEDBACK: &[&str] = &[
+        "Recording starts",
+        "Recording stops",
+        "Processing completes",
+    ];
+    const UPDATES: &[&str] = &["Update check interval", "Include release candidates"];
+    const METRICS: &[&str] = &["Metrics file", "Preview metrics", "Open metrics"];
+    for on in [false, true] {
+        let mut app = app_in_mode(SettingsMode::Advanced);
+        app.settings.feedback_sounds = on;
+        app.settings.update_check = on;
+        app.settings.inject_json = on;
+        let texts = rendered_texts_for_tab(&mut app, Tab::System);
+        for label in FEEDBACK.iter().chain(UPDATES).chain(METRICS) {
+            assert_eq!(contains_text(&texts, label), on, "{label}: {texts:?}");
+        }
+    }
+}
+
+#[test]
+fn showing_the_page_never_fills_in_a_metrics_path() {
+    let mut app = app_in_mode(SettingsMode::Advanced);
+    app.settings.inject_json = true;
+    rendered_texts_for_tab(&mut app, Tab::System);
+    assert!(app.settings.metrics_jsonl.is_empty());
 }

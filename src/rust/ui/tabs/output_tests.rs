@@ -60,3 +60,43 @@ fn advanced_mode_renders_every_output_row() {
         );
     }
 }
+
+#[test]
+fn dependent_output_rows_appear_only_while_they_apply() {
+    let mut app = app_in_mode(SettingsMode::Advanced);
+    app.settings.history_enabled = false;
+    let texts = rendered_texts_for_tab(&mut app, Tab::Output);
+    for hidden in [
+        "Command hook timeout",
+        "History JSONL",
+        "History retained rows",
+    ] {
+        assert!(!contains_text(&texts, hidden), "'{hidden}' does not apply");
+    }
+    // Saved history stays reachable after it is switched off.
+    assert!(contains_text(&texts, "Open history"));
+
+    app.settings.command_hook = "notify".to_owned();
+    let texts = rendered_texts_for_tab(&mut app, Tab::Output);
+    assert!(contains_text(&texts, "Command hook timeout"));
+}
+
+#[test]
+fn dictionary_and_ducking_details_need_their_switch() {
+    for on in [false, true] {
+        let mut app = app_in_mode(SettingsMode::Advanced);
+        app.settings.dictionary_enabled = on;
+        app.settings.audio_ducking = on;
+        let texts = rendered_texts_for_tab(&mut app, Tab::Dictionary);
+        assert!(contains_text(&texts, "Dictionary enabled"));
+        for label in ["Dictionary path", "Max prompt terms", "Prompt char cap"] {
+            assert_eq!(contains_text(&texts, label), on, "{label}");
+        }
+        let texts = rendered_texts_for_tab(&mut app, Tab::Quality);
+        assert_eq!(contains_text(&texts, "Audio ducking"), cfg!(windows));
+        assert_eq!(
+            contains_text(&texts, "Audio ducking level"),
+            on && cfg!(windows)
+        );
+    }
+}

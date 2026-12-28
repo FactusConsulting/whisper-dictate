@@ -81,8 +81,10 @@ post API key (Post tab), and UI language/theme plus the
 "start dictation on launch" toggle (System tab) —
 and hides the Quality, Dictionary, and Profiles tabs entirely.
 **Advanced** (the default) shows every setting that applies to the selected
-engine. In both modes, local Whisper settings are hidden while a cloud engine is
-selected, and cloud speech settings are hidden while local Whisper is selected.
+engine. Settings that depend on a switch, such as the metrics file or the
+history limits, are shown while that switch is on. In both modes, local Whisper
+settings are hidden while a cloud engine is selected, and cloud speech settings
+are hidden while local Whisper is selected.
 Hidden values are kept. The choice is written to `config.json` as
 `ui_settings_mode` (`"simple"` | `"advanced"`) and persists across restarts;
 it never affects which settings actually apply, only which ones the UI shows.

@@ -46,7 +46,9 @@ impl WhisperDictateApp {
                         &command_hook_after,
                     );
                 }
-                if setting_visible(mode, "command_hook_timeout_ms") {
+                if !self.settings.command_hook.trim().is_empty()
+                    && setting_visible(mode, "command_hook_timeout_ms")
+                {
                     numeric_help(
                         ui,
                         &language,
@@ -64,7 +66,7 @@ impl WhisperDictateApp {
                         "Store local utterance history for review, copying and dictionary suggestions.",
                     );
                 }
-                if setting_visible(mode, "history_jsonl") {
+                if self.settings.history_enabled && setting_visible(mode, "history_jsonl") {
                     let history_jsonl_before = self.settings.history_jsonl.clone();
                     text_help(
                         ui,
@@ -79,7 +81,7 @@ impl WhisperDictateApp {
                         &history_jsonl_after,
                     );
                 }
-                if setting_visible(mode, "history_max_entries") {
+                if self.settings.history_enabled && setting_visible(mode, "history_max_entries") {
                     numeric_help(ui, &language, "history_max_entries", "History retained rows", &mut self.settings.history_max_entries,
                         "0 keeps all history. A positive limit keeps the newest rows and one previous-generation recovery backup; do not share this file with metrics.");
                 }
