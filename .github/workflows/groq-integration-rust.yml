@@ -1,11 +1,14 @@
 name: groq-integration-rust
 
+# The Groq key allows 100 transcription requests a day and one run makes 10, so
+# this runs daily and on pull requests that touch the code it exercises.
+# Dependency updates are covered by the daily run.
 on:
-  push:
-    branches: [main]
-    paths: &groq_paths
-      - 'src/rust/Cargo.toml'
-      - 'src/rust/Cargo.lock'
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
       - 'src/rust/cli.rs'
       - 'src/rust/cli/**'
       - 'src/rust/main.rs'
@@ -36,8 +39,6 @@ on:
       - 'scripts/integration/groq-cli-smoke.sh'
       - 'src/rust/tests/fixtures/hello_speech.wav'
       - '.github/workflows/groq-integration-rust.yml'
-  pull_request:
-    paths: *groq_paths
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
