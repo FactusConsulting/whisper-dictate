@@ -198,7 +198,7 @@ x11rb = { version = "0.14", optional = true }
 zbus = { version = "5.19", optional = true }
 async-io = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
-zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
+zbus-secret-service-keyring-store = { version = "2.0", features = ["crypto-rust"] }
 # Linux tray icon: a StatusNotifierItem over zbus (`ui::tray_linux`). zruntime
 # is the async runtime zbus 6 uses by default; blocking runs it on its own thread.
 ksni = { version = "0.4", default-features = false, features = ["zruntime", "blocking"] }
