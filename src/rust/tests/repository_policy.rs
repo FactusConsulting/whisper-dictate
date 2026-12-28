@@ -2033,3 +2033,32 @@ fn production_diff_guard_is_scoped_to_pull_requests() {
     assert!(!production_diff_is_required(Some("push")));
     assert!(!production_diff_is_required(None));
 }
+
+/// Full debug info makes the parallel links of the instrumented binaries
+/// exhaust the runner's memory; no other build may lose its debug info.
+#[test]
+fn only_the_linux_coverage_build_uses_slim_debug_info() {
+    let workflow = read_repo(".github/workflows/test.yml").replace("\r\n", "\n");
+    let coverage = workflow
+        .split("\n      - ")
+        .find(|step| step.starts_with("name: Rust tests with coverage\n"))
+        .expect("coverage step");
+    for line in [
+        "if: env.RUN_RUST == 'true' && runner.os == 'Linux' && matrix.profile.id == 'shipping'",
+        "CARGO_LLVM_COV_TARGET_DIR: target/llvm-cov-target",
+        "run: cargo llvm-cov nextest ",
+    ] {
+        assert!(coverage.contains(line), "coverage step lacks {line:?}");
+    }
+    for profile in ["TEST", "DEV"] {
+        let setting = format!("CARGO_PROFILE_{profile}_DEBUG: line-tables-only");
+        assert!(coverage.contains(&setting), "coverage step lacks {setting}");
+        assert_eq!(
+            workflow
+                .matches(&format!("CARGO_PROFILE_{profile}_DEBUG"))
+                .count(),
+            1,
+            "{setting} must stay confined to the coverage step"
+        );
+    }
+}
