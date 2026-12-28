@@ -41,7 +41,7 @@ fn simple_mode_hides_advanced_only_speech_rows() {
 
     for hidden in [
         "Device",
-        "Toggle mode",
+        "Press to start, press to stop",
         "Cloud STT API URL",
         "Cloud STT timeout ms",
     ] {
@@ -82,7 +82,7 @@ fn simple_mode_shows_tasks_and_only_local_controls_for_whisper() {
         "Custom endpoint",
         "Read selection aloud",
         "Language",
-        "Hotkey",
+        "Dictation shortcut",
         "Microphone",
     ] {
         assert!(
@@ -121,7 +121,10 @@ fn advanced_mode_shows_only_the_selected_engines_controls() {
         app.settings.stt_provider = provider.to_owned();
         let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-        for label in visible.iter().chain(&["Speech engine", "Toggle mode"]) {
+        for label in visible
+            .iter()
+            .chain(&["Speech engine", "Press to start, press to stop"])
+        {
             assert!(
                 texts.contains(*label),
                 "'{label}' missing for {backend}/{provider}: {texts:?}"
@@ -156,11 +159,10 @@ fn live_preview_is_shown_only_for_engines_that_have_a_preview() {
         let texts = rendered_texts_for_tab(&mut app, Tab::Quality);
 
         assert_eq!(
-            contains_text(&texts, "Live preview seconds"),
+            contains_text(&texts, "Live preview every (s)"),
             shown,
             "{backend}/{provider}/{model}"
         );
-        assert!(contains_text(&texts, "Initial prompt"));
     }
 }
 

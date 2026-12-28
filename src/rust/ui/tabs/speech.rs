@@ -53,6 +53,8 @@ impl WhisperDictateApp {
         }
         ui.add_space(6.0);
         self.general_group(ui, whisper_available);
+        ui.add_space(6.0);
+        self.shortcuts_group(ui);
         self.read_selection_group(ui);
     }
 
@@ -251,12 +253,28 @@ impl WhisperDictateApp {
                 // Linux keyboard layout (advanced, non-Windows only) is
                 // extracted into speech_advanced.rs alongside the Device row.
                 self.speech_xkb_layout_row(ui, mode);
+            },
+        );
+    }
+
+    /// Every keyboard shortcut except read-aloud, which stays with its notice
+    /// that text is sent to OpenAI.
+    fn shortcuts_group(&mut self, ui: &mut egui::Ui) {
+        let palette = ui_palette(&self.settings.ui_theme);
+        let language = self.settings.ui_language.clone();
+        let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
+        scope_group(
+            ui,
+            palette,
+            ui_text(&language, UiTextKey::SpeechGroupShortcuts),
+            "speech_shortcuts",
+            |ui| {
                 if setting_visible(mode, "key") {
                     hotkey_help(
                         ui,
                         &language,
                         palette,
-                        "Hotkey",
+                        "Dictation shortcut",
                         &mut self.settings.key,
                         "Hold-to-talk key or chord. Native choices include pause, f1-f12, space, \
                          esc, tab, enter, and generic ctrl/shift/alt/cmd/win modifiers. \
@@ -266,10 +284,9 @@ impl WhisperDictateApp {
                     self.hotkey_capture_controls(ui, palette);
                     self.hotkey_verification_controls(ui, palette);
                 }
+                self.speech_toggle_mode_row(ui, mode);
                 #[cfg(windows)]
                 self.speech_windows_shortcut_rows(ui, mode, palette);
-                // Toggle mode (advanced) is extracted into speech_advanced.rs.
-                self.speech_toggle_mode_row(ui, mode);
             },
         );
     }

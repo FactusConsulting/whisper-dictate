@@ -19,7 +19,7 @@ impl WhisperDictateApp {
                     ui,
                     &language,
                     "min_record_seconds",
-                    "Min recording seconds",
+                    "Ignore recordings shorter than (s)",
                     &mut self.settings.min_record_seconds,
                     "Discard recordings shorter than this (seconds) as accidental key taps before transcription. Clamped to a 0.3 s floor so even 0 keeps misfire protection. Helps avoid hallucinated subtitle/caption credits on quiet taps.",
                 );
@@ -27,7 +27,7 @@ impl WhisperDictateApp {
                     ui,
                     &language,
                     "max_chars_per_second",
-                    "Max chars per second",
+                    "Fastest believable speech (characters/s)",
                     &mut self.settings.max_chars_per_second,
                     "Drop a transcript whose characters-per-second is humanly impossible (real speech is ~15-25; default 30). Catches hallucinated subtitle/caption credits on quiet input. 0 disables this guard.",
                 );
@@ -35,7 +35,7 @@ impl WhisperDictateApp {
                     ui,
                     &language,
                     "release_tail_ms",
-                    "Release tail ms",
+                    "Keep recording after release (ms)",
                     &mut self.settings.release_tail_ms,
                     "Extra audio kept after releasing the hotkey so word endings are not clipped.",
                 );
@@ -43,32 +43,32 @@ impl WhisperDictateApp {
                     ui,
                     &language,
                     "max_record_s",
-                    "Max recording seconds",
+                    "Longest recording (s)",
                     &mut self.settings.max_record_s,
                     "Maximum recording length in seconds. If a key is held down longer than this, further audio is silently dropped and a warning is logged. 0 disables the cap.",
                 );
                 text_help_short(
                     ui,
-                    "Target dBFS",
+                    "Volume to aim for (dBFS)",
                     &mut self.settings.target_dbfs,
-                    "Audio normalization target loudness before transcription.",
+                    "Quiet speech is raised towards this level before transcription. Closer to 0 is louder.",
                 );
                 text_help_short(
                     ui,
-                    "Min input dBFS",
+                    "Quietest speech to accept (dBFS)",
                     &mut self.settings.min_input_dbfs,
-                    "Minimum raw microphone loudness accepted as speech candidate.",
+                    "Quieter recordings are ignored as silence. Lower this, for example from -55 to -60, if quiet speech is ignored.",
                 );
                 text_help_short(
                     ui,
-                    "Min SNR dB",
+                    "Speech above background noise (dB)",
                     &mut self.settings.min_snr_db,
-                    "Minimum signal-to-noise ratio accepted before transcription.",
+                    "How much louder speech must be than the background. Lower this if speech is ignored in a noisy room.",
                 );
                 if cfg!(windows) {
                     checkbox_help(
                         ui,
-                        "Audio ducking",
+                        "Lower other apps while recording",
                         &mut self.settings.audio_ducking,
                         "Temporarily lowers other app audio while recording, then restores it.",
                     );
@@ -77,7 +77,7 @@ impl WhisperDictateApp {
                             ui,
                             &language,
                             "audio_ducking_level",
-                            "Audio ducking level",
+                            "Volume of other apps (0-1)",
                             &mut self.settings.audio_ducking_level,
                             "Target volume for other apps while recording. 0.25 means 25%.",
                         );
@@ -87,26 +87,6 @@ impl WhisperDictateApp {
         );
 
         self.live_preview_group(ui, palette, &language);
-
-        ui.add_space(12.0);
-        let show_initial_prompt_help = label_with_help(
-            ui,
-            "Initial prompt",
-            "Optional prompt sent to native whisper.cpp for vocabulary and style hints. Keep it short; dictionary terms are capped separately, and the same prompt also feeds dictionary-term matching.",
-        );
-        inline_help(ui, show_initial_prompt_help, "Optional prompt sent to native whisper.cpp for vocabulary and style hints. Keep it short; dictionary terms are capped separately, and the same prompt also feeds dictionary-term matching.");
-        let initial_prompt_before = self.settings.initial_prompt.clone();
-        ui.add(
-            egui::TextEdit::multiline(&mut self.settings.initial_prompt)
-                .desired_rows(4)
-                .desired_width(f32::INFINITY),
-        );
-        let initial_prompt_after = self.settings.initial_prompt.clone();
-        self.record_nullable_text_edit(
-            "initial_prompt",
-            &initial_prompt_before,
-            &initial_prompt_after,
-        );
     }
 
     /// The live-preview interval. Local Whisper re-transcribes at this interval;
@@ -130,7 +110,7 @@ impl WhisperDictateApp {
                 ui,
                 language,
                 "preview_seconds",
-                "Live preview seconds",
+                "Live preview every (s)",
                 &mut self.settings.preview_seconds,
                 help,
             );

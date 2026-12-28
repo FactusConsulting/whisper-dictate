@@ -56,6 +56,7 @@ impl WhisperDictateApp {
                     "Maximum characters used by dictionary prompt terms to avoid over-steering the model.",
                 );
             });
+        self.initial_prompt_field(ui);
         if !self.dictionary_preview.is_empty() {
             ui.label("Prompt preview");
             ui.add(
@@ -66,5 +67,22 @@ impl WhisperDictateApp {
                     .interactive(false),
             );
         }
+    }
+
+    /// Free-text hints work with or without the dictionary.
+    fn initial_prompt_field(&mut self, ui: &mut egui::Ui) {
+        const HELP: &str = "Names, terms and context that help recognition, for example: Meeting about Kubernetes with Søren and Aarhus Kommune. Keep it short. Local Whisper and cloud models both use it, together with the dictionary terms.";
+        ui.add_space(12.0);
+        let show_help = label_with_help(ui, "Words and context", HELP);
+        inline_help(ui, show_help, HELP);
+        let before = self.settings.initial_prompt.clone();
+        ui.add(
+            egui::TextEdit::multiline(&mut self.settings.initial_prompt)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY),
+        );
+        let after = self.settings.initial_prompt.clone();
+        self.record_nullable_text_edit("initial_prompt", &before, &after);
+        ui.add_space(8.0);
     }
 }

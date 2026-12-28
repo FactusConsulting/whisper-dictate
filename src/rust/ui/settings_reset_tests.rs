@@ -239,7 +239,7 @@ fn quality_page_reset_restores_only_quality_settings() {
     assert_eq!(settings.min_snr_db, defaults.min_snr_db);
     assert_eq!(settings.audio_ducking, defaults.audio_ducking);
     assert_eq!(settings.audio_ducking_level, defaults.audio_ducking_level);
-    assert_eq!(settings.initial_prompt, defaults.initial_prompt);
+    assert_eq!(settings.initial_prompt, "Keep Factus terms.");
     assert_eq!(settings.stt_backend, "openai");
     assert_eq!(settings.dictionary_max_terms, "12");
 }
@@ -252,6 +252,7 @@ fn dictionary_page_reset_restores_only_dictionary_settings() {
     reset_tab_settings(&mut settings, Tab::Dictionary, SettingsMode::Advanced);
 
     assert_eq!(settings.dictionary, defaults.dictionary);
+    assert_eq!(settings.initial_prompt, defaults.initial_prompt);
     assert_eq!(settings.dictionary_enabled, defaults.dictionary_enabled);
     assert_eq!(settings.dictionary_max_terms, defaults.dictionary_max_terms);
     assert_eq!(

@@ -66,15 +66,17 @@ impl WhisperDictateApp {
                 ("lang", self.settings.lang.clone()),
                 ("xkb_layout", self.settings.xkb_layout.clone()),
             ],
-            Tab::Quality => vec![("initial_prompt", self.settings.initial_prompt.clone())],
-            Tab::Dictionary => vec![("dictionary", self.settings.dictionary.clone())],
+            Tab::Dictionary => vec![
+                ("dictionary", self.settings.dictionary.clone()),
+                ("initial_prompt", self.settings.initial_prompt.clone()),
+            ],
             Tab::Output => vec![
                 ("command_hook", self.settings.command_hook.clone()),
                 ("history_jsonl", self.settings.history_jsonl.clone()),
             ],
             Tab::System => vec![("metrics_jsonl", self.settings.metrics_jsonl.clone())],
             Tab::Post => vec![("post_redact_terms", self.settings.post_redact_terms.clone())],
-            Tab::Log | Tab::Profiles => Vec::new(),
+            Tab::Log | Tab::Quality | Tab::Profiles => Vec::new(),
         };
         // Only track a nullable-clear intent for a key that was ACTUALLY reset
         // above (Simple mode may have skipped it because it's hidden there)
@@ -212,9 +214,9 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             settings.min_snr_db = defaults.min_snr_db;
             settings.audio_ducking = defaults.audio_ducking;
             settings.audio_ducking_level = defaults.audio_ducking_level;
-            settings.initial_prompt = defaults.initial_prompt;
         }
         Tab::Dictionary => {
+            settings.initial_prompt = defaults.initial_prompt;
             settings.dictionary = defaults.dictionary;
             settings.dictionary_enabled = defaults.dictionary_enabled;
             settings.dictionary_max_terms = defaults.dictionary_max_terms;
