@@ -194,7 +194,7 @@ arboard = { version = "3.6", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Global shortcuts and the focused selection via AT-SPI.
-x11rb = { version = "0.13", optional = true }
+x11rb = { version = "0.14", optional = true }
 zbus = { version = "5.19", optional = true }
 async-io = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
@@ -269,6 +269,10 @@ winit = { version = "0.30", default-features = false }
 # adds no new download. `span-locations` gives line numbers for the report.
 proc-macro2 = { version = "1.0", features = ["span-locations"] }
 litrs = "1.0"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The X11 shortcut tests send synthetic key events through XTEST.
+x11rb = { version = "0.14", features = ["xtest"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # GitHub's general Windows test runners expose no OpenGL context. Keep the
