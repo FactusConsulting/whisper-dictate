@@ -6,8 +6,8 @@ use std::future::Future;
 use async_io::Timer;
 use futures_lite::future;
 use serde::{de::DeserializeOwned, Serialize};
-use zbus::zvariant::{OwnedObjectPath, Type};
-use zbus::Connection;
+use zbus::zvariant::Type;
+use zbus::{Connection, OwnedObjectPath};
 
 use super::super::{Duration, Press, Result, MAX_CHARS, NO_SELECTION, STALE};
 
@@ -29,7 +29,8 @@ fn selection_from(
     press: &Press,
     session: impl Future<Output = zbus::Result<Connection>>,
 ) -> Result<String> {
-    future::block_on(future::or(
+    // zbus's `block_on` also drives the connections' I/O on this thread.
+    zbus::block_on(future::or(
         async {
             let session = session.await.map_err(|_| NO_SELECTION)?;
             selected(session).await.ok_or(NO_SELECTION)
@@ -56,7 +57,6 @@ async fn accessibility_bus(session: Connection) -> Option<Connection> {
         .deserialize()
         .ok()?;
     zbus::connection::Builder::address(address.as_str())
-        .ok()?
         .build()
         .await
         .ok()

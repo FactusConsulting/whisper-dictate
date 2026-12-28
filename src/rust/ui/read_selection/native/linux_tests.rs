@@ -41,7 +41,6 @@ fn evdev_non_key_events_cannot_change_modifiers() {
     assert!(shortcut_pressed(&mut down, press, KeyCode::KEY_R, 0));
 }
 
-// enigo enables x11rb's XTEST extension with rust-injection.
 #[cfg(feature = "rust-injection")]
 mod x11_tests {
     use super::*;
