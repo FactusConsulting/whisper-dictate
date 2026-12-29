@@ -379,6 +379,7 @@ struct WhisperDictateApp {
     /// is dispatched or the saved microphone changes.
     device_test_result: Option<Result<DeviceTestDisplay, String>>,
     mic_calibration: Option<MicCalibration>,
+    mic_calibration_inputs: Option<[String; 4]>,
     /// Golden-benchmark corpus items offered by the System tab's "Record corpus
     /// audio" picker, loaded once from `benchmark/corpus.json` (app-root, falling
     /// back to appdata). Empty when no corpus is found — the picker then shows a
@@ -648,6 +649,7 @@ impl Default for WhisperDictateApp {
             hotkey_verification_session: None,
             device_test_result: None,
             mic_calibration: None,
+            mic_calibration_inputs: None,
             corpus_items: Vec::new(),
             corpus_loaded: false,
             corpus_selected_id: None,

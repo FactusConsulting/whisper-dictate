@@ -54,12 +54,30 @@ impl WhisperDictateApp {
         ui.add_space(6.0);
     }
 
+    /// The settings a measurement is for; a newer edit to any of them wins.
+    fn calibration_inputs(&self) -> [String; 4] {
+        [
+            self.settings.audio_device.clone(),
+            self.settings.min_input_dbfs.clone(),
+            self.settings.min_snr_db.clone(),
+            self.settings.target_dbfs.clone(),
+        ]
+    }
+
     fn start_mic_calibration(&mut self) {
+        self.start_mic_calibration_with(crate::calibration::measure_microphone);
+    }
+
+    pub(in crate::ui) fn start_mic_calibration_with(
+        &mut self,
+        measure: fn(&str, f64) -> anyhow::Result<crate::calibration::CalibrationReport>,
+    ) {
         self.mic_calibration = None;
+        self.mic_calibration_inputs = Some(self.calibration_inputs());
         let device = self.settings.audio_device.trim().to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let measured = crate::calibration::measure_microphone(&device, CALIBRATION_SECONDS)
+            let measured = measure(&device, CALIBRATION_SECONDS)
                 .and_then(|report| Ok(serde_json::to_string(&report)?));
             let (stdout, error) = match measured {
                 Ok(report) => (report, None),
@@ -83,8 +101,12 @@ impl WhisperDictateApp {
     /// defaults more permissive: one loud sample must not cause later, quieter
     /// speech to be ignored.
     pub(in crate::ui) fn apply_mic_calibration(&mut self, result: &BackgroundTaskResult) {
+        let unchanged = self.mic_calibration_inputs.take() == Some(self.calibration_inputs());
         let outcome = match &result.error {
             Some(error) => MicCalibration::failed(format!("Calibration failed: {error}")),
+            None if !unchanged => MicCalibration::failed(
+                "Nothing was changed: the microphone or the levels were edited during calibration.",
+            ),
             None => self.calibrated_levels(&result.stdout),
         };
         self.append_runtime_log(format!("[ui] calibration: {}", outcome.message));

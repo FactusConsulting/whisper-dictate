@@ -250,6 +250,11 @@ mod tests {
     }
 
     #[test]
+    fn measuring_rejects_an_empty_duration_before_opening_hardware() {
+        assert!(measure_microphone("", 0.0).is_err());
+    }
+
+    #[test]
     fn microphone_duration_bounds_fail_before_opening_hardware() {
         for seconds in [0.5, 301.0, f64::NAN, f64::INFINITY] {
             let capture_called = Cell::new(false);
