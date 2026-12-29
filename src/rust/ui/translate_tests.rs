@@ -1,16 +1,7 @@
 use super::super::render_test_support::rendered_texts_for_tab;
 use super::super::test_support::{test_app, EnvVarGuard};
 use super::*;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-
-thread_local! {
-    static MISSING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
-}
-
-pub(in crate::ui) fn note_missing(english: &str) {
-    MISSING.with_borrow_mut(|missing| missing.insert(english.to_owned()));
-}
 
 /// Names, units and values that are the same in both languages.
 fn is_language_neutral(text: &str) -> bool {

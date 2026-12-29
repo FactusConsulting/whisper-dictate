@@ -48,7 +48,7 @@ pub(in crate::ui) fn tr<'a>(ui: &egui::Ui, english: &'a str) -> &'a str {
         return danish;
     }
     #[cfg(test)]
-    tests::note_missing(english);
+    note_missing(english);
     english
 }
 
@@ -63,7 +63,7 @@ pub(in crate::ui) fn tr_text(ui: &egui::Ui, english: &str) -> String {
     }
     translate_template(english).unwrap_or_else(|| {
         #[cfg(test)]
-        tests::note_missing(english);
+        note_missing(english);
         english.to_owned()
     })
 }
@@ -112,5 +112,17 @@ fn match_template<'a>(template: &'a str, text: &'a str) -> Option<Vec<(&'a str, 
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Texts that were shown in Danish without a translation.
+    static MISSING: std::cell::RefCell<std::collections::BTreeSet<String>> =
+        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+#[cfg(test)]
+fn note_missing(english: &str) {
+    MISSING.with_borrow_mut(|missing| missing.insert(english.to_owned()));
+}
+
+#[cfg(test)]
 #[path = "translate_tests.rs"]
-pub(in crate::ui) mod tests;
+mod tests;
