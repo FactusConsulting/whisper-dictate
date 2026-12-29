@@ -9,6 +9,8 @@ impl WhisperDictateApp {
 
         // --- All backends: capture, normalization, and anti-hallucination gates
         // enforced by the native in-process session.
+        self.mic_calibration_row(ui, palette);
+
         scope_group(
             ui,
             palette,

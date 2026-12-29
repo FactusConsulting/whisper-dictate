@@ -27,6 +27,8 @@ pub(super) fn test_app(settings: AppSettings) -> WhisperDictateApp {
         hotkey_verification: None,
         hotkey_verification_session: None,
         device_test_result: None,
+        mic_calibration: None,
+        mic_calibration_inputs: None,
         corpus_items: Vec::new(),
         corpus_loaded: false,
         corpus_selected_id: None,
