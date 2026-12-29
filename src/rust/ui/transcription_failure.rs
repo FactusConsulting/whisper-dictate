@@ -6,6 +6,7 @@ const MAX_DETAIL_CHARS: usize = 300;
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::ui) struct TranscriptionFailure {
     pub(in crate::ui) title: &'static str,
+    /// What to do and what the provider said, one per line.
     pub(in crate::ui) detail: String,
 }
 
@@ -17,7 +18,7 @@ impl TranscriptionFailure {
                 "Speech provider limit reached",
                 retry_seconds(&error).map_or_else(
                     || "Wait before trying again, or choose another provider.".to_owned(),
-                    |seconds| format!("Try again in {}.", wait_text(seconds)),
+                    retry_text,
                 ),
             ),
             Some(401) => (
@@ -37,7 +38,7 @@ impl TranscriptionFailure {
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
-            .join(" ");
+            .join("\n");
         Self { title, detail }
     }
 }
@@ -54,12 +55,12 @@ fn retry_seconds(error: &str) -> Option<u64> {
     seconds.parse().ok()
 }
 
-fn wait_text(seconds: u64) -> String {
+fn retry_text(seconds: u64) -> String {
     match seconds {
-        0..=1 => "1 second".to_owned(),
-        2..=90 => format!("{seconds} seconds"),
-        91..=5400 => format!("{} minutes", seconds.div_ceil(60)),
-        _ => format!("{} hours", seconds.div_ceil(3600)),
+        0..=1 => "Try again in 1 second.".to_owned(),
+        2..=90 => format!("Try again in {seconds} seconds."),
+        91..=5400 => format!("Try again in {} minutes.", seconds.div_ceil(60)),
+        _ => format!("Try again in {} hours.", seconds.div_ceil(3600)),
     }
 }
 

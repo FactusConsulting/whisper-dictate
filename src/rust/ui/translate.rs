@@ -10,6 +10,7 @@ use super::*;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+mod messages;
 mod quality;
 mod speech;
 mod system;
@@ -20,6 +21,7 @@ const TABLES: &[&[(&str, &str)]] = &[
     quality::TEXTS,
     text_output::TEXTS,
     system::TEXTS,
+    messages::TEXTS,
 ];
 
 static EXACT: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
@@ -82,6 +84,35 @@ pub(in crate::ui) fn tr_known(ui: &egui::Ui, text: &str) -> String {
         .then(|| EXACT.get(text).map(|danish| (*danish).to_owned()))
         .map(|exact| exact.or_else(|| translate_template(text)));
     known.flatten().unwrap_or_else(|| text.to_owned())
+}
+
+/// Translate a status message part by part and put it on one line. Error texts
+/// from providers and the system stay as they are.
+pub(in crate::ui) fn tr_message(ui: &egui::Ui, text: &str) -> String {
+    let separators = [("   ·   ", "   ·   "), (" | ", " | "), ("\n", " ")];
+    let mut message = String::new();
+    let mut rest = text;
+    loop {
+        let next = separators
+            .iter()
+            .filter_map(|(from, to)| Some((rest.find(from)?, from.len(), to)))
+            .min_by_key(|(at, ..)| *at);
+        let Some((at, len, shown)) = next else {
+            return message + &tr_sentence(ui, rest);
+        };
+        message += &tr_sentence(ui, &rest[..at]);
+        message += shown;
+        rest = &rest[at + len..];
+    }
+}
+
+/// Titles are listed without the full stop they get in a message.
+fn tr_sentence(ui: &egui::Ui, text: &str) -> String {
+    let translated = tr_known(ui, text);
+    match text.strip_suffix('.') {
+        Some(title) if translated == text => tr_known(ui, title) + ".",
+        _ => translated,
+    }
 }
 
 fn translate_template(text: &str) -> Option<String> {

@@ -225,15 +225,16 @@ impl WhisperDictateApp {
                         palette.text_muted,
                     )
                 };
+                let message = tr_message(ui, &message);
                 if !message.is_empty() {
                     ui.label(egui::RichText::new("·").color(palette.text_muted));
                     ui.add(
                         egui::Label::new(
-                            egui::RichText::new(message.as_ref()).color(message_color),
+                            egui::RichText::new(message.as_str()).color(message_color),
                         )
                         .truncate(),
                     )
-                    .on_hover_text(message.as_ref());
+                    .on_hover_text(message.as_str());
                 }
             },
         );

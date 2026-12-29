@@ -498,8 +498,10 @@ impl WhisperDictateApp {
         };
         match self.persist_cloud_provider_selection() {
             Ok(Some(path)) => {
-                self.stt_api_key_status =
-                    format!("{key_message} Saved provider settings: {}", path.display());
+                self.stt_api_key_status = format!(
+                    "{key_message} | Saved provider settings: {}",
+                    path.display()
+                );
                 self.append_runtime_log(format!(
                     "[ui] cloud API key save: {key_message}; {}; provider_settings={}",
                     key_log_details
@@ -520,7 +522,7 @@ impl WhisperDictateApp {
             }
             Err(err) => {
                 self.stt_api_key_status =
-                    format!("{key_message} Provider settings save failed: {err}");
+                    format!("{key_message} | Provider settings save failed: {err}");
                 self.append_runtime_log(format!(
                     "[ERROR] cloud API key save: {}; provider settings save failed: {err}",
                     key_message
