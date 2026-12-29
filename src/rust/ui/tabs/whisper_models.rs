@@ -159,7 +159,7 @@ impl WhisperDictateApp {
         // P1: use the metadata-keyed verify cache so we never SHA-256 a
         // multi-hundred-MB model file on the UI thread during a repaint.
         let already_cached = self.whisper_model_downloads.is_verified_fast(entry);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 egui::RichText::new(whisper_model_display_name(entry.name))
                     .strong()

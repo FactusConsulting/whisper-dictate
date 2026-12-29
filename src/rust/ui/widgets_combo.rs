@@ -289,6 +289,7 @@ pub(in crate::ui) fn combo_model_vram(
     ui.add_enabled_ui(enabled, |ui| {
         egui::ComboBox::from_id_salt(label)
             .selected_text(selected_text)
+            .truncate()
             .width(settings_control_width(ui))
             .show_ui(ui, |ui| {
                 for model in models {

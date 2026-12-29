@@ -65,7 +65,7 @@ pub(super) fn rendered_texts_after_frames(
         .collect()
 }
 
-fn painted_texts_after_frames(
+pub(super) fn painted_texts_after_frames(
     app: &mut WhisperDictateApp,
     screen: egui::Vec2,
     frames: usize,

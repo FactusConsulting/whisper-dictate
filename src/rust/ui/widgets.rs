@@ -55,8 +55,12 @@ pub(in crate::ui) fn settings_label_width(ui: &egui::Ui) -> f32 {
     scaled_label_width(body_size)
 }
 
+fn text_input_width(ui: &egui::Ui) -> f32 {
+    ui.available_width().clamp(200.0, SETTINGS_TEXT_INPUT_WIDTH)
+}
+
 pub(in crate::ui) fn text_help(ui: &mut egui::Ui, label: &str, value: &mut String, help: &str) {
-    text_help_width(ui, label, value, help, SETTINGS_TEXT_INPUT_WIDTH);
+    text_help_width(ui, label, value, help, text_input_width(ui));
 }
 
 pub(in crate::ui) fn text_help_hint(
@@ -69,7 +73,7 @@ pub(in crate::ui) fn text_help_hint(
     let show_help = label_with_help(ui, label, help);
     ui.add(
         egui::TextEdit::singleline(value)
-            .desired_width(SETTINGS_TEXT_INPUT_WIDTH)
+            .desired_width(text_input_width(ui))
             .hint_text(hint),
     );
     ui.end_row();
@@ -240,7 +244,7 @@ pub(in crate::ui) fn text_enabled(
     value: &mut String,
     help: &str,
 ) {
-    text_enabled_width(ui, enabled, label, value, help, SETTINGS_TEXT_INPUT_WIDTH);
+    text_enabled_width(ui, enabled, label, value, help, text_input_width(ui));
 }
 
 fn text_enabled_width(
@@ -278,13 +282,13 @@ pub(in crate::ui) fn password_enabled(
             .request_repaint_after(until.saturating_duration_since(now));
     }
     ui.add_enabled_ui(enabled, |ui| {
-        const PASSWORD_CONTROL_WIDTH: f32 = 360.0;
+        let control_width = text_input_width(ui);
         const EYE_BUTTON_WIDTH: f32 = 26.0;
         const EYE_BUTTON_GAP: f32 = 4.0;
-        let input_width = PASSWORD_CONTROL_WIDTH - EYE_BUTTON_WIDTH - EYE_BUTTON_GAP;
+        let input_width = control_width - EYE_BUTTON_WIDTH - EYE_BUTTON_GAP;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = EYE_BUTTON_GAP;
-            ui.set_width(PASSWORD_CONTROL_WIDTH);
+            ui.set_width(control_width);
             // Render the field at its natural height and size the reveal button to
             // match, so the eye stays vertically centered on the same row instead
             // of drifting below the field (which made it look like it belonged to
@@ -372,21 +376,27 @@ pub(in crate::ui) fn hotkey_help(
     installed: Option<&crate::ui::InstalledHotkeyStatus>,
 ) {
     let show_help = label_with_help(ui, label, help);
-    ui.add(egui::TextEdit::singleline(value).desired_width(SETTINGS_TEXT_INPUT_WIDTH));
+    ui.add(egui::TextEdit::singleline(value).desired_width(text_input_width(ui)));
     ui.end_row();
     grid_help_row(ui, show_help, help);
 
     let validation = crate::ui::validate_hotkey(value);
     let (icon, color, message) = hotkey_status_parts(lang, palette, &validation);
     ui.label("");
-    ui.label(egui::RichText::new(format!("{icon}  {message}")).color(color));
+    wrapped(
+        ui,
+        egui::RichText::new(format!("{icon}  {message}")).color(color),
+    );
     ui.end_row();
 
     let capability = crate::ui::hotkey_capability(value);
     if !matches!(capability, crate::ui::HotkeyCapability::Invalid(_)) {
         let (icon, color, message) = hotkey_capability_parts(lang, palette, &capability);
         ui.label("");
-        ui.label(egui::RichText::new(format!("{icon}  {message}")).color(color));
+        wrapped(
+            ui,
+            egui::RichText::new(format!("{icon}  {message}")).color(color),
+        );
         ui.end_row();
     }
 
@@ -415,7 +425,8 @@ pub(in crate::ui) fn hotkey_help(
             palette.warn_text
         };
         ui.label("");
-        ui.label(
+        wrapped(
+            ui,
             egui::RichText::new(format!(
                 "{}  {message}",
                 egui_material_icons::icons::ICON_CHECK_CIRCLE.codepoint
@@ -685,6 +696,15 @@ fn help_badge(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
     }
     let _ = response.on_hover_text(help);
     show_help
+}
+
+/// A sentence in a settings grid. Plain labels do not wrap there and push the
+/// page past the edge of a small window.
+pub(in crate::ui) fn wrapped(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    ui.add(egui::Label::new(text).wrap())
 }
 
 pub(in crate::ui) fn grid_help_row(ui: &mut egui::Ui, show_help: bool, help: &str) {

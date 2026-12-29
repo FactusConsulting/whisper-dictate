@@ -36,10 +36,8 @@ impl WhisperDictateApp {
                 }
                 if self.settings.post_processor == "none" {
                     ui.label("");
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        tr(ui, "Choose a provider. Until then your text is inserted unchanged."),
-                    );
+                    let notice = egui::RichText::new(tr(ui, "Choose a provider. Until then your text is inserted unchanged.")).color(ui.visuals().warn_fg_color);
+                    wrapped(ui, notice);
                     ui.end_row();
                     return;
                 }
@@ -196,7 +194,7 @@ impl WhisperDictateApp {
             "Optional separate API key for cloud post-processing. Stored in the OS credential store as VOICEPI_POST_API_KEY. If empty, the worker falls back to the Cloud STT API key when available.",
         );
         ui.label("");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button(tr(ui, "Save post API key"))
                 .on_hover_text(tr(ui, "Stores only the post-processing API key in the OS credential store."))
@@ -228,7 +226,7 @@ impl WhisperDictateApp {
         } else {
             "Saved post-processing key loaded. Edit and save to replace it, or clear the field and save to remove it."
         };
-        ui.label(tr(ui, key_help)).on_hover_text(
+        wrapped(ui, tr(ui, key_help)).on_hover_text(
             tr(ui, "Post-processing API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log."),
         );
         ui.end_row();

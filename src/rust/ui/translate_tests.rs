@@ -1,4 +1,4 @@
-use super::super::render_test_support::rendered_texts_for_tab;
+use super::super::render_test_support::{painted_texts_after_frames, rendered_texts_for_tab};
 use super::super::test_support::{test_app, EnvVarGuard};
 use super::*;
 use std::collections::BTreeSet;
@@ -159,14 +159,23 @@ fn states(tab: Tab) -> Vec<State> {
     states
 }
 
+/// No downloaded models and no overrides from this machine.
+fn clean_environment() -> impl Sized {
+    let cache = tempfile::tempdir().unwrap();
+    let path = cache.path().to_string_lossy().into_owned();
+    let variables = [
+        EnvVarGuard::set("LOCALAPPDATA", &path),
+        EnvVarGuard::set("XDG_CACHE_HOME", &path),
+        EnvVarGuard::remove(crate::ui::app::WHISPER_MODEL_PATH_ENV),
+        EnvVarGuard::remove("VOICEPI_LOCAL_ONLY"),
+    ];
+    (variables, cache)
+}
+
 #[test]
 fn danish_pages_have_no_english_text_left() {
     let _lock = crate::test_env_lock::lock_env();
-    let cache = tempfile::tempdir().unwrap();
-    let _cache = EnvVarGuard::set("LOCALAPPDATA", &cache.path().to_string_lossy());
-    let _xdg = EnvVarGuard::set("XDG_CACHE_HOME", &cache.path().to_string_lossy());
-    let _path = EnvVarGuard::remove(crate::ui::app::WHISPER_MODEL_PATH_ENV);
-    let _local_only = EnvVarGuard::remove("VOICEPI_LOCAL_ONLY");
+    let _environment = clean_environment();
     MISSING.with_borrow_mut(BTreeSet::clear);
     let mut same = BTreeSet::new();
     for tab in TRANSLATED_TABS {
@@ -188,6 +197,38 @@ fn danish_pages_have_no_english_text_left() {
         "not translated:\n{}",
         same.into_iter().collect::<Vec<_>>().join("\n")
     );
+}
+
+/// Danish is often longer: check the smallest window at a large text size.
+/// Columns take their width from the previous frame, so let them settle first.
+#[test]
+fn pages_fit_the_smallest_window_at_large_text() {
+    const WIDTH: f32 = 1000.0;
+    let _lock = crate::test_env_lock::lock_env();
+    let _environment = clean_environment();
+    let mut outside = BTreeSet::new();
+    for tab in TRANSLATED_TABS {
+        for (state, language) in states(*tab)
+            .iter()
+            .flat_map(|state| [(state, "en"), (state, "da")])
+        {
+            let mut app = app(language, state);
+            app.settings.ui_settings_mode = "advanced".to_owned();
+            app.settings.ui_text_scale = "1.3".to_owned();
+            // A long value scrolls inside its field.
+            app.settings.dictionary.clear();
+            app.selected_tab = *tab;
+            outside.extend(
+                painted_texts_after_frames(&mut app, egui::vec2(WIDTH, 5_000.0), 4)
+                    .into_iter()
+                    .filter(|painted| painted.rect.right() > WIDTH)
+                    .map(|painted| {
+                        format!("{:.0} {language}: {}", painted.rect.right(), painted.text)
+                    }),
+            );
+        }
+    }
+    assert!(outside.is_empty(), "runs past the edge: {outside:#?}");
 }
 
 #[test]

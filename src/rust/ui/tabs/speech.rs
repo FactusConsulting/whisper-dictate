@@ -179,7 +179,8 @@ impl WhisperDictateApp {
                     );
                     if self.openai_live_selected() {
                         ui.label("");
-                        ui.colored_label(palette.warn_text, tr(ui, "OpenAI Live streams audio as you speak, including cancelled recordings."));
+                        let notice = tr(ui, "OpenAI Live streams audio as you speak, including cancelled recordings.");
+                        wrapped(ui, egui::RichText::new(notice).color(palette.warn_text));
                         ui.end_row();
                     }
                 }
@@ -515,7 +516,7 @@ impl WhisperDictateApp {
             || (provider == CloudProvider::Custom
                 && crate::privacy::is_loopback_url(&self.settings.stt_base_url));
         ui.label("");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button(tr(ui, "Save API key"))
                 .on_hover_text(
@@ -555,7 +556,7 @@ impl WhisperDictateApp {
         } else {
             "Edit or clear the saved key, then select Save API key."
         };
-        ui.label(tr(ui, key_help)).on_hover_text(
+        wrapped(ui, tr(ui, key_help)).on_hover_text(
             tr(ui, "API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log."),
         );
         ui.end_row();
