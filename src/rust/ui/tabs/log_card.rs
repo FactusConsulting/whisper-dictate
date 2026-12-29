@@ -305,13 +305,13 @@ pub(in crate::ui) fn metric_box(
         .show(ui, |ui| {
             ui.set_min_width(102.0);
             ui.label(
-                egui::RichText::new(label)
+                egui::RichText::new(tr(ui, label))
                     .size(12.0)
                     .color(palette.text_muted),
             );
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new(value.as_ref())
+                    egui::RichText::new(tr_known(ui, value.as_ref()))
                         .size(12.0)
                         .color(palette.text),
                 )

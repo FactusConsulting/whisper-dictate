@@ -4,7 +4,7 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn output_tab(&mut self, ui: &mut egui::Ui) {
         let palette = ui_palette(&self.settings.ui_theme);
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
-        ui.heading("Output");
+        ui.heading(tr(ui, "Output"));
         ui.add_space(8.0);
         self.session_panel(ui, palette);
         ui.add_space(14.0);
@@ -89,15 +89,15 @@ impl WhisperDictateApp {
         if setting_visible(mode, "history_enabled") {
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("Preview history").clicked() {
+                if ui.button(tr(ui, "Preview history")).clicked() {
                     self.preview_history();
                 }
-                if ui.button("Open history").clicked() {
+                if ui.button(tr(ui, "Open history")).clicked() {
                     self.open_history();
                 }
             });
             if !self.history_preview.is_empty() {
-                ui.label("History preview");
+                ui.label(tr(ui, "History preview"));
                 let response = ui.add(
                     egui::TextEdit::multiline(&mut self.history_preview)
                         .font(egui::TextStyle::Monospace)

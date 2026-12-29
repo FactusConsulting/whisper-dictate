@@ -283,30 +283,39 @@ impl WhisperDictateApp {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 metric_box(ui, "Backend", tr(ui, self.backend_summary()), palette)
-                    .on_hover_text("The active speech-to-text engine for this session.");
+                    .on_hover_text(tr(ui, "The active speech-to-text engine for this session."));
                 metric_box(
                     ui,
                     "Post",
-                    empty_as_disabled(
-                        if post_processing_enabled(
-                            &self.settings.post_processor,
-                            &self.settings.post_mode,
-                        ) {
-                            &self.settings.post_processor
-                        } else {
-                            ""
-                        },
+                    tr_known(
+                        ui,
+                        empty_as_disabled(
+                            if post_processing_enabled(
+                                &self.settings.post_processor,
+                                &self.settings.post_mode,
+                            ) {
+                                &self.settings.post_processor
+                            } else {
+                                ""
+                            },
+                        ),
                     ),
                     palette,
                 )
-                .on_hover_text("The active post-processing provider (see the Post tab).");
+                .on_hover_text(tr(
+                    ui,
+                    "The active post-processing provider (see the Post tab).",
+                ));
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 metric_box(ui, "STT", self.runtime_log_cache.latest_stt(), palette).on_hover_text(
-                    "Last dictation: dur = how long you spoke, \
+                    tr(
+                        ui,
+                        "Last dictation: dur = how long you spoke, \
                      compute = transcription time, \
                      rtf = compute/duration (below 1.0 means faster than real time).",
+                    ),
                 );
                 metric_box(
                     ui,
@@ -314,12 +323,13 @@ impl WhisperDictateApp {
                     self.runtime_log_cache.latest_injection(),
                     palette,
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
+                    ui,
                     "How the text was inserted last: \
                      type = simulated keystrokes, \
                      paste = clipboard + Ctrl+V. \
                      Auto picks per target window.",
-                );
+                ));
             });
         });
     }
