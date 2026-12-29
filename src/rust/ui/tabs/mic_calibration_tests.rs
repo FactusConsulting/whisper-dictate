@@ -148,3 +148,19 @@ fn the_quality_page_shows_the_button_and_the_result() {
     let texts = rendered_texts_for_tab(&mut app, Tab::Quality);
     assert!(contains_text(&texts, "no such microphone"));
 }
+
+#[test]
+fn resetting_the_page_cancels_calibration_even_at_the_defaults() {
+    let mut app = strict_app();
+    app.settings = AppSettings {
+        audio_device: "Yeti".to_owned(),
+        ..AppSettings::default()
+    };
+    calibrate(&mut app, |app| {
+        app.selected_tab = Tab::Quality;
+        app.reset_current_tab_settings();
+    });
+    let defaults = AppSettings::default();
+    assert_eq!(app.settings.min_input_dbfs, defaults.min_input_dbfs);
+    assert!(!app.mic_calibration.unwrap().ok);
+}

@@ -89,6 +89,8 @@ impl WhisperDictateApp {
         }
         match tab {
             Tab::Speech => self.reload_stt_api_key(),
+            // A running calibration must not undo the reset.
+            Tab::Quality => self.mic_calibration_inputs = None,
             Tab::Post => self.reload_post_api_key(),
             _ => {}
         }
