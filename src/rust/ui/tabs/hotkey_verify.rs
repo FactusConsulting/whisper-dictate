@@ -91,7 +91,7 @@ impl WhisperDictateApp {
                 }
                 ui.label(
                     egui::RichText::new(
-                        tr(ui, "The guided test installs only the hotkey listener: no microphone, model, transcription, or text injection."),
+                        tr(ui, "Checks that the shortcut works both here and in other programs. Nothing is recorded."),
                     )
                     .color(palette.text_muted),
                 );

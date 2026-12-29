@@ -80,6 +80,7 @@ mod settings_mode_persistence_tests;
 #[path = "ui/settings_mode_tests.rs"]
 mod settings_mode_tests;
 mod settings_state;
+mod shortcut_field;
 mod sidebar_width;
 #[cfg(test)]
 #[path = "ui/sidebar_width_tests.rs"]
@@ -127,6 +128,7 @@ pub(in crate::ui) use self::platform::*;
 #[cfg(test)]
 use self::secret_store::*;
 pub(in crate::ui) use self::settings_mode::*;
+pub(in crate::ui) use self::shortcut_field::*;
 pub(in crate::ui) use self::sidebar_width::*;
 pub(in crate::ui) use self::tabs::{MicCalibration, CALIBRATE_MICROPHONE_LABEL};
 pub(in crate::ui) use self::text::*;

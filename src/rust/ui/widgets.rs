@@ -55,7 +55,7 @@ pub(in crate::ui) fn settings_label_width(ui: &egui::Ui) -> f32 {
     scaled_label_width(body_size)
 }
 
-fn text_input_width(ui: &egui::Ui) -> f32 {
+pub(in crate::ui) fn text_input_width(ui: &egui::Ui) -> f32 {
     ui.available_width().clamp(200.0, SETTINGS_TEXT_INPUT_WIDTH)
 }
 
@@ -363,192 +363,6 @@ fn eye_icon_button(ui: &mut egui::Ui, active: bool, height: f32) -> egui::Respon
     response
 }
 
-/// Hotkey field with syntax feedback, capability warnings, and a native-support
-/// reference. The reference stays beside the field so unsupported choices are
-/// visible before the worker is restarted.
-pub(in crate::ui) fn hotkey_help(
-    ui: &mut egui::Ui,
-    lang: &str,
-    palette: UiPalette,
-    label: &str,
-    value: &mut String,
-    help: &str,
-    installed: Option<&crate::ui::InstalledHotkeyStatus>,
-) {
-    let show_help = label_with_help(ui, label, help);
-    ui.add(egui::TextEdit::singleline(value).desired_width(text_input_width(ui)));
-    ui.end_row();
-    grid_help_row(ui, show_help, help);
-
-    let validation = crate::ui::validate_hotkey(value);
-    let (icon, color, message) = hotkey_status_parts(lang, palette, &validation);
-    ui.label("");
-    wrapped(
-        ui,
-        egui::RichText::new(format!("{icon}  {message}")).color(color),
-    );
-    ui.end_row();
-
-    let capability = crate::ui::hotkey_capability(value);
-    if !matches!(capability, crate::ui::HotkeyCapability::Invalid(_)) {
-        let (icon, color, message) = hotkey_capability_parts(lang, palette, &capability);
-        ui.label("");
-        wrapped(
-            ui,
-            egui::RichText::new(format!("{icon}  {message}")).color(color),
-        );
-        ui.end_row();
-    }
-
-    if let Some(installed) = installed {
-        let current =
-            crate::ui::canonical_hotkey(&installed.chord) == crate::ui::canonical_hotkey(value);
-        let message = if current {
-            format!(
-                "{}: {} ({})",
-                ui_text(lang, UiTextKey::HotkeyInstalled),
-                installed.driver,
-                installed.chord
-            )
-        } else {
-            format!(
-                "{}: {} ({}); {}",
-                ui_text(lang, UiTextKey::HotkeyInstalled),
-                installed.driver,
-                installed.chord,
-                tr(ui, "the edited shortcut is not in use yet")
-            )
-        };
-        let color = if current {
-            palette.ok_text
-        } else {
-            palette.warn_text
-        };
-        ui.label("");
-        wrapped(
-            ui,
-            egui::RichText::new(format!(
-                "{}  {message}",
-                egui_material_icons::icons::ICON_CHECK_CIRCLE.codepoint
-            ))
-            .color(color),
-        );
-        ui.end_row();
-    }
-
-    // Keep the native support matrix next to the field.
-    ui.label("");
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(format!(
-                "{}: {}\n{}: {}",
-                ui_text(lang, UiTextKey::HotkeyRefModifiers),
-                crate::ui::REFERENCE_MODIFIERS,
-                ui_text(lang, UiTextKey::HotkeyRefKeys),
-                crate::ui::REFERENCE_KEYS,
-            ))
-            .color(ui.visuals().weak_text_color()),
-        )
-        .wrap(),
-    );
-    ui.end_row();
-
-    ui.label("");
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(format!(
-                "{}: {}",
-                ui_text(lang, UiTextKey::HotkeyRefLimits),
-                ui_text(lang, UiTextKey::HotkeyRefLimitsText),
-            ))
-            .color(ui.visuals().weak_text_color()),
-        )
-        .wrap(),
-    );
-    ui.end_row();
-}
-
-fn hotkey_capability_parts(
-    lang: &str,
-    palette: UiPalette,
-    capability: &crate::ui::HotkeyCapability,
-) -> (&'static str, egui::Color32, String) {
-    use crate::ui::HotkeyCapability;
-    match capability {
-        HotkeyCapability::Unsupported(reason) => (
-            egui_material_icons::icons::ICON_WARNING.codepoint,
-            palette.warn_text,
-            format!(
-                "{}: {reason}",
-                ui_text(lang, UiTextKey::HotkeyWarningUnsupported)
-            ),
-        ),
-        HotkeyCapability::FallbackRisk {
-            planned_driver,
-            reason,
-        } => {
-            let mut message = format!(
-                "{}: {planned_driver}",
-                ui_text(lang, UiTextKey::HotkeyWarningWindowsFallback)
-            );
-            if let Some(reason) = reason {
-                message.push_str(" (");
-                message.push_str(reason);
-                message.push(')');
-            }
-            (
-                egui_material_icons::icons::ICON_WARNING.codepoint,
-                palette.warn_text,
-                message,
-            )
-        }
-        HotkeyCapability::Installable { planned_driver } => (
-            egui_material_icons::icons::ICON_INFO.codepoint,
-            palette.accent_blue,
-            format!(
-                "{}: {planned_driver}",
-                ui_text(lang, UiTextKey::HotkeyInstallable)
-            ),
-        ),
-        HotkeyCapability::Invalid(_) => unreachable!("invalid capability is rendered above"),
-    }
-}
-
-/// Map a validation result to (icon, colour, localized message) for the status
-/// row. Pure aside from the localization lookup so the branching is unit-testable
-/// at the message level via the text keys it selects.
-fn hotkey_status_parts(
-    lang: &str,
-    palette: UiPalette,
-    validation: &crate::ui::HotkeyValidation,
-) -> (&'static str, egui::Color32, String) {
-    use crate::ui::{HotkeyError, HotkeyValidation};
-    match validation {
-        HotkeyValidation::Valid => (
-            egui_material_icons::icons::ICON_CHECK_CIRCLE.codepoint,
-            palette.ok_text,
-            ui_text(lang, UiTextKey::HotkeyValid).to_owned(),
-        ),
-        HotkeyValidation::Invalid(err) => {
-            let icon = egui_material_icons::icons::ICON_WARNING.codepoint;
-            let message = match err {
-                HotkeyError::Empty => ui_text(lang, UiTextKey::HotkeyEmpty).to_owned(),
-                HotkeyError::EmptyToken => ui_text(lang, UiTextKey::HotkeyEmptyToken).to_owned(),
-                HotkeyError::UnknownToken(token) => {
-                    format!("{}: {token}", ui_text(lang, UiTextKey::HotkeyUnknownToken))
-                }
-                HotkeyError::DuplicateToken(token) => {
-                    format!(
-                        "{}: {token}",
-                        ui_text(lang, UiTextKey::HotkeyDuplicateToken)
-                    )
-                }
-            };
-            (icon, palette.warn_text, message)
-        }
-    }
-}
-
 pub(in crate::ui) fn checkbox_help(ui: &mut egui::Ui, label: &str, value: &mut bool, help: &str) {
     let show_help = label_with_help(ui, label, help);
     ui.checkbox(value, "");
@@ -622,7 +436,7 @@ pub(in crate::ui) fn label_with_help_enabled(
 /// The label is translated here; `help` is shown as given. The open/closed
 /// state of the help belongs to the English label, so it survives a change of
 /// language.
-fn label_cell(ui: &mut egui::Ui, enabled: bool, label: &str, help: &str) -> bool {
+pub(in crate::ui) fn label_cell(ui: &mut egui::Ui, enabled: bool, label: &str, help: &str) -> bool {
     ui.horizontal(|ui| {
         // Label cell is the single alignment anchor for the settings grid: its
         // scaled min_width pins column 0 across all grids without a grid-wide floor.
@@ -712,7 +526,7 @@ pub(in crate::ui) fn grid_help_row(ui: &mut egui::Ui, show_help: bool, help: &st
     help_row(ui, show_help, help);
 }
 
-fn help_row(ui: &mut egui::Ui, show_help: bool, help: &str) {
+pub(in crate::ui) fn help_row(ui: &mut egui::Ui, show_help: bool, help: &str) {
     if show_help {
         ui.label("");
         help_block(ui, help);
