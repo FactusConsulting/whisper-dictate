@@ -62,9 +62,13 @@ impl WhisperDictateApp {
             entry.required_gpu_mib()
         };
         (total < required).then(|| {
-            let label = if custom { "The custom GGML model" } else { model };
+            if custom {
+                return format!(
+                    "The custom GGML model needs about {required} MiB of GPU memory. The largest compatible GPU has {total} MiB total. Choose a smaller model or explicitly select a hosted engine in Speech settings."
+                );
+            }
             format!(
-                "{label} needs about {required} MiB of GPU memory. The largest compatible GPU has {total} MiB total. Choose a smaller model or explicitly select a hosted engine in Speech settings."
+                "{model} needs about {required} MiB of GPU memory. The largest compatible GPU has {total} MiB total. Choose a smaller model or explicitly select a hosted engine in Speech settings."
             )
         })
     }
@@ -78,13 +82,14 @@ impl WhisperDictateApp {
             return;
         }
         ui.add_space(8.0);
-        ui.label(egui::RichText::new("Whisper model downloads").strong());
+        ui.label(egui::RichText::new(tr(ui, "Whisper model downloads")).strong());
         ui.label(
-            egui::RichText::new(
+            egui::RichText::new(tr(
+                ui,
                 "Download a curated whisper.cpp GGML model into the user cache. \
                  The path the runtime uses is still VOICEPI_WHISPER_MODEL_PATH \
                  when that env var is set.",
-            )
+            ))
             .small()
             .weak(),
         );
@@ -100,7 +105,7 @@ impl WhisperDictateApp {
                 "Local-only mode is still active in the running runtime. Downloads are available because the saved change disables it; restart before recording."
             };
             ui.label(
-                egui::RichText::new(message)
+                egui::RichText::new(tr(ui, message))
                     .small()
                     .color(ui.visuals().warn_fg_color),
             );
@@ -108,7 +113,7 @@ impl WhisperDictateApp {
         } else if local_only {
             ui.label(
                 egui::RichText::new(
-                    "Local-only mode is enabled; model downloads are disabled. Install models manually or disable local-only mode.",
+                    tr(ui, "Local-only mode is enabled; model downloads are disabled. Install models manually or disable local-only mode."),
                 )
                 .small()
                 .color(ui.visuals().warn_fg_color),
@@ -123,7 +128,7 @@ impl WhisperDictateApp {
         if let Ok(dir) = model_manager::models_cache_dir() {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(format!("Cache: {}", dir.display()))
+                egui::RichText::new(tr_text(ui, &format!("Cache: {}", dir.display())))
                     .small()
                     .weak(),
             );
@@ -163,13 +168,13 @@ impl WhisperDictateApp {
             ui.label(format!(
                 "  {}  {}",
                 human_bytes(entry.size_bytes),
-                entry.description
+                tr(ui, entry.description)
             ));
         });
         ui.horizontal(|ui| {
             let (status_text, status_color) =
                 whisper_model_status_label(already_cached, job.as_ref(), ui.visuals().text_color());
-            let status_resp = ui.colored_label(status_color, status_text);
+            let status_resp = ui.colored_label(status_color, tr(ui, status_text));
             // P3: surface the stored failure reason on hover so users can
             // distinguish a retryable network error from a SHA-256 mismatch.
             if let Some(crate::ui::whisper_models_state::DownloadJob {
@@ -181,8 +186,8 @@ impl WhisperDictateApp {
             }
             if in_progress {
                 if ui
-                    .button("Cancel")
-                    .on_hover_text("Stop this download and remove its partial file.")
+                    .button(tr(ui, "Cancel"))
+                    .on_hover_text(tr(ui, "Stop this download and remove its partial file."))
                     .clicked()
                     && self.whisper_model_downloads.cancel(entry.name)
                 {
@@ -213,8 +218,11 @@ impl WhisperDictateApp {
                     str::to_owned,
                 );
                 if ui
-                    .add_enabled(disabled_reason.is_none(), egui::Button::new(button_label))
-                    .on_hover_text(tooltip)
+                    .add_enabled(
+                        disabled_reason.is_none(),
+                        egui::Button::new(tr(ui, button_label)),
+                    )
+                    .on_hover_text(tr_text(ui, &tooltip))
                     .clicked()
                 {
                     let started = crate::ui::whisper_models_state::spawn_download(
@@ -246,7 +254,10 @@ impl WhisperDictateApp {
                         }
                         None => {
                             ui.add(egui::Spinner::new());
-                            ui.label(format!("{} downloaded", human_bytes(job.downloaded)));
+                            ui.label(tr_text(
+                                ui,
+                                &format!("{} downloaded", human_bytes(job.downloaded)),
+                            ));
                         }
                     });
                     // A transfer that has gone quiet looks identical to a
@@ -256,9 +267,9 @@ impl WhisperDictateApp {
                     // reads as broken, which it is not yet.
                     if let crate::ui::whisper_models_state::Liveness::Slow(idle) = job.liveness() {
                         ui.label(
-                            egui::RichText::new(format!(
-                                "no data for {}s - still waiting",
-                                idle.as_secs()
+                            egui::RichText::new(tr_text(
+                                ui,
+                                &format!("no data for {}s - still waiting", idle.as_secs()),
                             ))
                             .small()
                             .color(ui.visuals().warn_fg_color),
@@ -276,7 +287,11 @@ impl WhisperDictateApp {
                     );
                 }
                 crate::ui::whisper_models_state::DownloadStatus::Cancelled => {
-                    ui.label(egui::RichText::new("download cancelled").small().weak());
+                    ui.label(
+                        egui::RichText::new(tr(ui, "download cancelled"))
+                            .small()
+                            .weak(),
+                    );
                 }
                 // A stalled download and a broken connection point at
                 // different remedies, so they must not render identically.
@@ -285,10 +300,11 @@ impl WhisperDictateApp {
                 crate::ui::whisper_models_state::DownloadStatus::Failed(msg) => {
                     if crate::ui::whisper_models_state::is_stall_failure(msg) {
                         ui.label(
-                            egui::RichText::new(
+                            egui::RichText::new(tr(
+                                ui,
                                 "the server stopped sending data - press Retry, or raise \
                                  VOICEPI_MODEL_DOWNLOAD_IDLE_TIMEOUT_SECS on a slow link",
-                            )
+                            ))
                             .small()
                             .color(ui.visuals().warn_fg_color),
                         );

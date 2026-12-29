@@ -42,7 +42,7 @@ pub(in crate::ui) fn combo_help_short(
     egui::ComboBox::from_id_salt(label)
         .width(ComboWidth::Short.px(ui))
         .selected_text(if value.is_empty() {
-            "(empty)"
+            tr(ui, "(empty)")
         } else {
             value.as_str()
         })
@@ -51,7 +51,11 @@ pub(in crate::ui) fn combo_help_short(
                 ui.selectable_value(
                     value,
                     (*option).to_owned(),
-                    if option.is_empty() { "(empty)" } else { option },
+                    if option.is_empty() {
+                        tr(ui, "(empty)")
+                    } else {
+                        option
+                    },
                 );
             }
         });
@@ -80,11 +84,11 @@ pub(in crate::ui) fn combo_help_labeled_short_selection(
     let mut selected = None;
     egui::ComboBox::from_id_salt(label)
         .width(ComboWidth::Short.px(ui))
-        .selected_text(selected_option_label(value, options))
+        .selected_text(option_text(ui, value, options))
         .show_ui(ui, |ui| {
             for (option, display) in options {
                 if ui
-                    .selectable_value(value, (*option).to_owned(), *display)
+                    .selectable_value(value, (*option).to_owned(), tr(ui, display))
                     .clicked()
                 {
                     selected = Some((*option).to_owned());
@@ -107,10 +111,10 @@ fn combo_help_labeled_w(
     let show_help = label_with_help(ui, label, help);
     egui::ComboBox::from_id_salt(label)
         .width(width.px(ui))
-        .selected_text(selected_option_label(value, options))
+        .selected_text(option_text(ui, value, options))
         .show_ui(ui, |ui| {
             for (option, display) in options {
-                ui.selectable_value(value, (*option).to_owned(), *display);
+                ui.selectable_value(value, (*option).to_owned(), tr(ui, display));
             }
         });
     ui.end_row();
@@ -143,7 +147,7 @@ fn combo_enabled_w(
         egui::ComboBox::from_id_salt(label)
             .width(width.px(ui))
             .selected_text(if value.is_empty() {
-                "(empty)"
+                tr(ui, "(empty)")
             } else {
                 value.as_str()
             })
@@ -152,7 +156,11 @@ fn combo_enabled_w(
                     ui.selectable_value(
                         value,
                         (*option).to_owned(),
-                        if option.is_empty() { "(empty)" } else { option },
+                        if option.is_empty() {
+                            tr(ui, "(empty)")
+                        } else {
+                            option
+                        },
                     );
                 }
             });
@@ -188,11 +196,11 @@ pub(in crate::ui) fn combo_enabled_labeled_selection(
     ui.add_enabled_ui(enabled, |ui| {
         egui::ComboBox::from_id_salt(label)
             .width(ComboWidth::Wide.px(ui))
-            .selected_text(selected_option_label(value, options))
+            .selected_text(option_text(ui, value, options))
             .show_ui(ui, |ui| {
                 for (option, display) in options {
                     if ui
-                        .selectable_value(value, (*option).to_owned(), *display)
+                        .selectable_value(value, (*option).to_owned(), tr(ui, display))
                         .clicked()
                     {
                         selected = Some((*option).to_owned());
@@ -231,10 +239,10 @@ fn combo_enabled_labeled_w(
     ui.add_enabled_ui(enabled, |ui| {
         egui::ComboBox::from_id_salt(label)
             .width(width.px(ui))
-            .selected_text(selected_option_label(value, options))
+            .selected_text(option_text(ui, value, options))
             .show_ui(ui, |ui| {
                 for (option, display) in options {
-                    ui.selectable_value(value, (*option).to_owned(), *display);
+                    ui.selectable_value(value, (*option).to_owned(), tr(ui, display));
                 }
             });
     });
@@ -265,16 +273,17 @@ pub(in crate::ui) fn combo_model_vram(
     let current_availability = availability(current);
     let current_label = whisper_model_display_name(current);
     let selected_text = if current.is_empty() {
-        "(empty)".to_owned()
+        tr(ui, "(empty)").to_owned()
     } else if cur_note.is_empty() {
         format!(
             "{current_label} — {}",
-            model_download_status(current_availability)
+            tr(ui, model_download_status(current_availability))
         )
     } else {
         format!(
-            "{current_label} — {cur_note} — {}",
-            model_download_status(current_availability)
+            "{current_label} — {} — {}",
+            tr(ui, cur_note),
+            tr(ui, model_download_status(current_availability))
         )
     };
     ui.add_enabled_ui(enabled, |ui| {
@@ -288,11 +297,12 @@ pub(in crate::ui) fn combo_model_vram(
                     let fits = gpu_total_mb.is_some_and(|total| required_mib <= total);
                     let model_label = whisper_model_display_name(model);
                     let display = if note.is_empty() {
-                        format!("{model_label} — {}", model_download_status(availability))
+                        format!("{model_label} — {}", tr(ui, model_download_status(availability)))
                     } else {
                         format!(
-                            "{model_label} — {note} (~{required_mib} MiB) — {}",
-                            model_download_status(availability)
+                            "{model_label} — {} (~{required_mib} MiB) — {}",
+                            tr(ui, note),
+                            tr(ui, model_download_status(availability))
                         )
                     };
                     let selected = env_fallback.unwrap_or(value).trim() == *model;
@@ -301,8 +311,11 @@ pub(in crate::ui) fn combo_model_vram(
                     let response =
                         ui.add_enabled(fits, egui::Button::selectable(selected, display));
                     let response = match gpu_total_mb {
-                        Some(total) if !fits => response.on_disabled_hover_text(format!(
-                            "Needs about {required_mib} MiB VRAM; this GPU has {total} MiB total."
+                        Some(total) if !fits => response.on_disabled_hover_text(tr_text(
+                            ui,
+                            &format!(
+                                "Needs about {required_mib} MiB VRAM; this GPU has {total} MiB total."
+                            ),
                         )),
                         _ => response,
                     };
@@ -314,6 +327,17 @@ pub(in crate::ui) fn combo_model_vram(
     });
     ui.end_row();
     grid_help_row(ui, show_help, help);
+}
+
+/// The translated label of the selected choice. A value outside `options` is
+/// the user's own and stays as it is.
+fn option_text(ui: &egui::Ui, value: &str, options: &[(&str, &str)]) -> String {
+    let label = selected_option_label(value, options);
+    if value.is_empty() || labeled_options_contain(options, value) {
+        tr(ui, &label).to_owned()
+    } else {
+        label
+    }
 }
 
 pub(in crate::ui) fn model_download_status(
@@ -377,11 +401,11 @@ pub(in crate::ui) fn combo_help_dynamic_selection(
     let mut selected = None;
     egui::ComboBox::from_id_salt(label)
         .width(settings_control_width(ui))
-        .selected_text(dynamic_selected_label(value, options))
+        .selected_text(tr_known(ui, &dynamic_selected_label(value, options)))
         .show_ui(ui, |ui| {
             for (option, display) in options {
                 if ui
-                    .selectable_value(value, option.clone(), display)
+                    .selectable_value(value, option.clone(), tr_known(ui, display))
                     .clicked()
                 {
                     selected = Some(option.clone());

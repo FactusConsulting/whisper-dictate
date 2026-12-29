@@ -2,7 +2,7 @@ use super::*;
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn core_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Speech recognition");
+        ui.heading(tr(ui, "Speech recognition"));
         let stock_model_fits = self.whisper_stock_model_fits();
         let fitting_custom_bytes = self.whisper_custom_model_bytes().filter(|bytes| {
             self.whisper_model_fits(crate::model_capacity::whisper_required_mib(*bytes))
@@ -26,11 +26,11 @@ impl WhisperDictateApp {
             {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
-                    "The saved CPU device cannot run local speech recognition. Select a GPU device in Advanced Speech settings.",
+                    tr(ui, "The saved CPU device cannot run local speech recognition. Select a GPU device in Advanced Speech settings."),
                 );
             }
             if let Some(warning) = capacity_warning {
-                ui.colored_label(ui.visuals().warn_fg_color, warning);
+                ui.colored_label(ui.visuals().warn_fg_color, tr_text(ui, &warning));
             } else {
                 self.show_whisper_model_warning(ui, backend);
             }
@@ -40,7 +40,7 @@ impl WhisperDictateApp {
             } else {
                 "Local Whisper is not offered: no compatible GPU has enough memory for a listed model or the configured custom GGML file."
             };
-            ui.label(egui::RichText::new(message).weak());
+            ui.label(egui::RichText::new(tr(ui, message)).weak());
         }
 
         // Each engine's controls render only while that engine is selected.
@@ -81,8 +81,8 @@ impl WhisperDictateApp {
                 }
                 if let Some(bytes) = custom_bytes {
                     let required = crate::model_capacity::whisper_required_mib(bytes);
-                    ui.label("Whisper model");
-                    ui.label(format!("Custom GGML file (VOICEPI_WHISPER_MODEL_PATH) — about {required} MiB VRAM required"));
+                    ui.label(tr(ui, "Whisper model"));
+                    ui.label(tr_text(ui, &format!("Custom GGML file (VOICEPI_WHISPER_MODEL_PATH) — about {required} MiB VRAM required")));
                     ui.end_row();
                     return;
                 }
@@ -141,7 +141,7 @@ impl WhisperDictateApp {
         let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
         let provider = self.current_cloud_provider();
         let title = if self.local_hviske_model().is_some() {
-            "Local Hviske"
+            tr(ui, "Local Hviske")
         } else {
             ui_text(&language, UiTextKey::SpeechGroupOnline)
         };
@@ -165,8 +165,11 @@ impl WhisperDictateApp {
                         "Only Custom accepts a user-managed URL. Dictation sends audio and the configured key to this endpoint.",
                     );
                 } else if provider == CloudProvider::Custom {
-                    ui.label("Custom endpoint");
-                    ui.label("Switch to Advanced to review the server and model before dictating.");
+                    ui.label(tr(ui, "Custom endpoint"));
+                    ui.label(tr(
+                        ui,
+                        "Switch to Advanced to review the server and model before dictating.",
+                    ));
                     ui.end_row();
                 }
                 if self.supports_openai_hints() {
@@ -176,7 +179,7 @@ impl WhisperDictateApp {
                     );
                     if self.openai_live_selected() {
                         ui.label("");
-                        ui.colored_label(palette.warn_text, "OpenAI Live streams audio as you speak, including cancelled recordings.");
+                        ui.colored_label(palette.warn_text, tr(ui, "OpenAI Live streams audio as you speak, including cancelled recordings."));
                         ui.end_row();
                     }
                 }
@@ -237,8 +240,8 @@ impl WhisperDictateApp {
                 if setting_visible(mode, "lang") {
                     let language_options = self.speech_languages();
                     if fixed_danish {
-                        ui.label("Language");
-                        ui.label("Danish (fixed by model)");
+                        ui.label(tr(ui, "Language"));
+                        ui.label(tr(ui, "Danish (fixed by model)"));
                         ui.end_row();
                     } else if let Some(selected) = combo_help_labeled_short_selection(
                         ui,
@@ -297,35 +300,35 @@ impl WhisperDictateApp {
                 HotkeyCaptureState::Idle => {
                     let capture_enabled = self.hotkey_verification_session.is_none();
                     if ui
-                        .add_enabled(capture_enabled, egui::Button::new("Capture shortcut"))
+                        .add_enabled(capture_enabled, egui::Button::new(tr(ui, "Capture shortcut")))
                         .clicked()
                     {
                         self.start_hotkey_capture();
                     }
                     ui.label(
                         egui::RichText::new(
-                            "Capture records supported keys exposed by the window. Use `wd hotkey capture` for global diagnostics.",
+                            tr(ui, "Capture records supported keys exposed by the window. Use `wd hotkey capture` for global diagnostics."),
                         )
                         .color(palette.text_muted),
                     );
                 }
                 HotkeyCaptureState::Listening { .. } => {
                     ui.label(
-                        egui::RichText::new("Listening - press and release the complete shortcut")
+                        egui::RichText::new(tr(ui, "Listening - press and release the complete shortcut"))
                             .strong()
                             .color(palette.accent_blue),
                     );
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr(ui, "Cancel")).clicked() {
                         self.hotkey_capture.cancel();
                         self.settings_status.clear();
                     }
                 }
                 HotkeyCaptureState::Pending(chord) => {
-                    ui.label(format!("Captured: {chord}"));
-                    if ui.button("Apply").clicked() {
+                    ui.label(tr_text(ui, &format!("Captured: {chord}")));
+                    if ui.button(tr(ui, "Apply")).clicked() {
                         self.apply_captured_hotkey(&chord);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr(ui, "Cancel")).clicked() {
                         self.hotkey_capture.cancel();
                         self.settings_status.clear();
                     }
@@ -492,9 +495,12 @@ impl WhisperDictateApp {
             if ui
                 .add_enabled(
                     self.local_hviske_can_test(),
-                    egui::Button::new("Test local GPU service"),
+                    egui::Button::new(tr(ui, "Test local GPU service")),
                 )
-                .on_hover_text("Checks the selected CUDA model without sending microphone audio.")
+                .on_hover_text(tr(
+                    ui,
+                    "Checks the selected CUDA model without sending microphone audio.",
+                ))
                 .clicked()
             {
                 self.run_cloud_api_check();
@@ -511,9 +517,9 @@ impl WhisperDictateApp {
         ui.label("");
         ui.horizontal(|ui| {
             if ui
-                .button("Save API key")
+                .button(tr(ui, "Save API key"))
                 .on_hover_text(
-                    "Stores the current API key in the platform credential store and remembers the selected cloud provider. Clear the field and save to remove it.",
+                    tr(ui, "Stores the current API key in the platform credential store and remembers the selected cloud provider. Clear the field and save to remove it."),
                 )
                 .clicked()
             {
@@ -522,9 +528,9 @@ impl WhisperDictateApp {
             if ui
                 .add_enabled(
                     remote_allowed && self.background_task.is_none(),
-                    egui::Button::new("Test cloud API"),
+                    egui::Button::new(tr(ui, "Test cloud API")),
                 )
-                .on_hover_text("Checks the selected provider key and model from Rust without starting dictation.")
+                .on_hover_text(tr(ui, "Checks the selected provider key and model from Rust without starting dictation."))
                 .clicked()
             {
                 self.run_cloud_api_check();
@@ -532,14 +538,14 @@ impl WhisperDictateApp {
             self.test_cloud_api_indicator(ui);
             if provider == CloudProvider::Groq
                 && ui
-                    .link("Open Groq API keys")
-                    .on_hover_text("Open the Groq API key page.")
+                    .link(tr(ui, "Open Groq API keys"))
+                    .on_hover_text(tr(ui, "Open the Groq API key page."))
                     .clicked()
             {
                 self.open_groq_keys_page_stt(provider);
             }
             if provider == CloudProvider::OpenAi {
-                ui.hyperlink_to("Open OpenAI API keys", provider.key_url());
+                ui.hyperlink_to(tr(ui, "Open OpenAI API keys"), provider.key_url());
             }
         });
         ui.end_row();
@@ -549,8 +555,8 @@ impl WhisperDictateApp {
         } else {
             "Edit or clear the saved key, then select Save API key."
         };
-        ui.label(key_help).on_hover_text(
-            "API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log.",
+        ui.label(tr(ui, key_help)).on_hover_text(
+            tr(ui, "API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log."),
         );
         ui.end_row();
     }
@@ -584,7 +590,7 @@ impl WhisperDictateApp {
         .then(|| self.selected_whisper_model_warning())
         .flatten();
         if let Some(warning) = warning {
-            ui.colored_label(ui.visuals().warn_fg_color, warning);
+            ui.colored_label(ui.visuals().warn_fg_color, tr_text(ui, &warning));
         }
     }
 }

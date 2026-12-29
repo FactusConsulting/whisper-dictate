@@ -212,13 +212,14 @@ pub(in crate::ui) fn numeric_enabled(
         // The "Range" word is localized so a Danish help string isn't followed
         // by an English suffix; the numbers themselves are language-neutral.
         Some(b) => format!(
-            "{help} {}: {}.",
+            "{} {}: {}.",
+            tr(ui, help),
             ui_text(lang, UiTextKey::Range),
             range_hint(b)
         ),
-        None => help.to_owned(),
+        None => tr(ui, help).to_owned(),
     };
-    let show_help = label_with_help_enabled(ui, enabled, label, &help_text);
+    let show_help = label_cell(ui, enabled, label, &help_text);
     let mut response = None;
     ui.add_enabled_ui(enabled, |ui| {
         response = Some(
@@ -229,7 +230,7 @@ pub(in crate::ui) fn numeric_enabled(
         clamp_on_commit(&response, value, &bounds);
     }
     ui.end_row();
-    grid_help_row(ui, show_help, &help_text);
+    help_row(ui, show_help, &help_text);
 }
 
 pub(in crate::ui) fn text_enabled(
@@ -293,13 +294,14 @@ pub(in crate::ui) fn password_enabled(
                     .password(!is_revealed)
                     .desired_width(input_width),
             );
-            let response = eye_icon_button(ui, is_revealed, field.rect.height()).on_hover_text(
+            let response = eye_icon_button(ui, is_revealed, field.rect.height()).on_hover_text(tr(
+                ui,
                 if is_revealed {
                     "Hide API key."
                 } else {
                     "Show API key for 3 seconds."
                 },
-            );
+            ));
             if response.clicked() {
                 *reveal_until = if is_revealed {
                     None
@@ -400,10 +402,11 @@ pub(in crate::ui) fn hotkey_help(
             )
         } else {
             format!(
-                "{}: {} ({}); edited chord is not installed yet",
+                "{}: {} ({}); {}",
                 ui_text(lang, UiTextKey::HotkeyInstalled),
                 installed.driver,
-                installed.chord
+                installed.chord,
+                tr(ui, "the edited shortcut is not in use yet")
             )
         };
         let color = if current {
@@ -592,17 +595,7 @@ pub(in crate::ui) fn labeled_options_contain(options: &[(&str, &str)], value: &s
 }
 
 pub(in crate::ui) fn label_with_help(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
-    ui.horizontal(|ui| {
-        // Label cell is the single alignment anchor for the settings grid: its
-        // scaled min_width pins column 0 across all grids without a grid-wide floor.
-        ui.set_min_width(settings_label_width(ui));
-        let response = ui.label(label);
-        if !help.is_empty() {
-            response.on_hover_text(help);
-        }
-        help_badge(ui, label, help)
-    })
-    .inner
+    label_with_help_enabled(ui, true, label, help)
 }
 
 pub(in crate::ui) fn label_with_help_enabled(
@@ -611,11 +604,19 @@ pub(in crate::ui) fn label_with_help_enabled(
     label: &str,
     help: &str,
 ) -> bool {
+    let help = tr(ui, help);
+    label_cell(ui, enabled, label, help)
+}
+
+/// The label is translated here; `help` is shown as given. The open/closed
+/// state of the help belongs to the English label, so it survives a change of
+/// language.
+fn label_cell(ui: &mut egui::Ui, enabled: bool, label: &str, help: &str) -> bool {
     ui.horizontal(|ui| {
         // Label cell is the single alignment anchor for the settings grid: its
         // scaled min_width pins column 0 across all grids without a grid-wide floor.
         ui.set_min_width(settings_label_width(ui));
-        let response = ui.add_enabled(enabled, egui::Label::new(label));
+        let response = ui.add_enabled(enabled, egui::Label::new(tr(ui, label)));
         if !help.is_empty() {
             response.on_hover_text(help);
         }
@@ -664,7 +665,7 @@ pub(in crate::ui) fn help_toggle_badge(ui: &mut egui::Ui, id: &str, help: &str) 
         show_help = !show_help;
         ui.data_mut(|data| data.insert_persisted(persist_id, show_help));
     }
-    let _ = response.on_hover_text(help);
+    let _ = response.on_hover_text(tr(ui, help));
     show_help
 }
 
@@ -687,20 +688,29 @@ fn help_badge(ui: &mut egui::Ui, label: &str, help: &str) -> bool {
 }
 
 pub(in crate::ui) fn grid_help_row(ui: &mut egui::Ui, show_help: bool, help: &str) {
+    let help = tr(ui, help);
+    help_row(ui, show_help, help);
+}
+
+fn help_row(ui: &mut egui::Ui, show_help: bool, help: &str) {
     if show_help {
         ui.label("");
-        inline_help(ui, true, help);
+        help_block(ui, help);
         ui.end_row();
     }
 }
 
 pub(in crate::ui) fn inline_help(ui: &mut egui::Ui, show_help: bool, help: &str) {
     if show_help {
-        ui.add(
-            egui::Label::new(egui::RichText::new(help).color(ui.visuals().weak_text_color()))
-                .wrap(),
-        );
+        let help = tr(ui, help);
+        help_block(ui, help);
     }
+}
+
+fn help_block(ui: &mut egui::Ui, help: &str) {
+    ui.add(
+        egui::Label::new(egui::RichText::new(help).color(ui.visuals().weak_text_color())).wrap(),
+    );
 }
 
 #[cfg(test)]

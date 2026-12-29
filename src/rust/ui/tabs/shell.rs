@@ -326,7 +326,7 @@ impl WhisperDictateApp {
                             ui,
                             ui_text(&self.settings.ui_language, UiTextKey::Backend),
                             icons::ICON_MODEL_TRAINING.codepoint,
-                            self.backend_summary(),
+                            tr(ui, self.backend_summary()),
                             palette.accent_blue,
                             palette,
                             raw_scale,

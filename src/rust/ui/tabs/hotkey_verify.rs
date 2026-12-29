@@ -37,26 +37,26 @@ impl WhisperDictateApp {
                     )
                 };
                 ui.label(
-                    egui::RichText::new(listener_status)
+                    egui::RichText::new(tr_text(ui, &listener_status))
                         .strong()
                         .color(palette.accent_blue),
                 );
-                ui.label(format!(
+                ui.label(tr_text(ui, &format!(
                     "Another focused window: {}",
-                    report.other_window.label()
-                ));
-                ui.label(format!(
+                    tr(ui, report.other_window.label())
+                )));
+                ui.label(tr_text(ui, &format!(
                     "WhisperDictate focused: {}",
-                    report.whisper_dictate.label()
-                ));
+                    tr(ui, report.whisper_dictate.label())
+                )));
                 if !report.listener_installed() {
                     ui.label(
                         egui::RichText::new(
-                            "Wait for the diagnostic listener to install before pressing the shortcut.",
+                            tr(ui, "Wait for the diagnostic listener to install before pressing the shortcut."),
                         )
                         .color(palette.text_muted),
                     );
-                    if ui.button("Stop test").clicked() {
+                    if ui.button(tr(ui, "Stop test")).clicked() {
                         stop_requested = true;
                     }
                 } else if let Some(context) = report.actionable_context() {
@@ -68,41 +68,41 @@ impl WhisperDictateApp {
                             "Step 2/2: keep WhisperDictate focused, then press and release the shortcut."
                         }
                     };
-                    ui.label(egui::RichText::new(instruction).color(palette.text));
+                    ui.label(egui::RichText::new(tr(ui, instruction)).color(palette.text));
                     ui.horizontal(|ui| {
                         if ui
-                            .button(format!("No response - mark {} failed", context.label()))
+                            .button(tr_text(ui, &format!("No response - mark {} failed", tr(ui, context.label()))))
                             .clicked()
                         {
                             fail_requested = true;
                         }
-                        if ui.button("Stop test").clicked() {
+                        if ui.button(tr(ui, "Stop test")).clicked() {
                             stop_requested = true;
                         }
                     });
                 }
             } else {
                 if ui
-                    .add_enabled(can_start, egui::Button::new("Test shortcut in both windows"))
+                    .add_enabled(can_start, egui::Button::new(tr(ui, "Test shortcut in both windows")))
                     .clicked()
                 {
                     start_requested = true;
                 }
                 ui.label(
                     egui::RichText::new(
-                        "The guided test installs only the hotkey listener: no microphone, model, transcription, or text injection.",
+                        tr(ui, "The guided test installs only the hotkey listener: no microphone, model, transcription, or text injection."),
                     )
                     .color(palette.text_muted),
                 );
                 if self.runtime_state != RuntimeState::Stopped {
                     ui.label(
-                        egui::RichText::new("Stop dictation before testing the shortcut.")
+                        egui::RichText::new(tr(ui, "Stop dictation before testing the shortcut."))
                             .color(palette.warn_text),
                     );
                 } else if !focus_attribution_available {
                     ui.label(
                         egui::RichText::new(
-                            "Focus-aware shortcut verification is unavailable in this desktop session.",
+                            tr(ui, "Focus-aware shortcut verification is unavailable in this desktop session."),
                         )
                         .color(palette.warn_text),
                     );
@@ -128,12 +128,12 @@ impl WhisperDictateApp {
                     } else {
                         palette.warn_text
                     };
-                    ui.label(egui::RichText::new(headline).color(color));
-                    ui.label(format!(
+                    ui.label(egui::RichText::new(tr_text(ui, &headline)).color(color));
+                    ui.label(tr_text(ui, &format!(
                         "Another focused window: {}; WhisperDictate focused: {}",
-                        report.other_window.label(),
-                        report.whisper_dictate.label()
-                    ));
+                        tr(ui, report.other_window.label()),
+                        tr(ui, report.whisper_dictate.label())
+                    )));
                 }
             }
         });

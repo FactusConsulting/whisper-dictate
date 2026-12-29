@@ -169,7 +169,7 @@ impl WhisperDictateApp {
         ui.label(
             egui::RichText::new(format!(
                 "{} · {}: {} · {}: {}",
-                self.backend_summary(),
+                tr(ui, self.backend_summary()),
                 ui_text(language, UiTextKey::CompactModel),
                 model,
                 ui_text(language, UiTextKey::CompactProfile),
