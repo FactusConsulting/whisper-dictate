@@ -296,7 +296,8 @@ impl WhisperDictateApp {
     }
 
     fn hotkey_capture_controls(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
-        ui.horizontal_wrapped(|ui| {
+        ui.label("");
+        ui.vertical(|ui| {
             match self.hotkey_capture.clone() {
                 HotkeyCaptureState::Idle => {
                     let capture_enabled = self.hotkey_verification_session.is_none();
@@ -326,17 +327,18 @@ impl WhisperDictateApp {
                 }
                 HotkeyCaptureState::Pending(chord) => {
                     ui.label(tr_text(ui, &format!("Captured: {chord}")));
-                    if ui.button(tr(ui, "Apply")).clicked() {
-                        self.apply_captured_hotkey(&chord);
-                    }
-                    if ui.button(tr(ui, "Cancel")).clicked() {
-                        self.hotkey_capture.cancel();
-                        self.settings_status.clear();
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(tr(ui, "Apply")).clicked() {
+                            self.apply_captured_hotkey(&chord);
+                        }
+                        if ui.button(tr(ui, "Cancel")).clicked() {
+                            self.hotkey_capture.cancel();
+                            self.settings_status.clear();
+                        }
+                    });
                 }
             }
         });
-        ui.label("");
         ui.end_row();
     }
 

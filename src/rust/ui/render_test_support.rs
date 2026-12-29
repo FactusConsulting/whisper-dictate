@@ -36,6 +36,9 @@ pub(super) struct PaintedText {
     pub(super) text: String,
     /// Screen-space rect the galley occupies.
     pub(super) rect: egui::Rect,
+    /// Visible part of each line on the screen; text that flows around another widget
+    /// starts its first line further in than `rect` does.
+    pub(super) lines: Vec<egui::Rect>,
 }
 
 /// Render `app` for one frame at an explicit virtual screen size and return
@@ -155,21 +158,31 @@ fn painted_glyph_text(galley: &egui::Galley) -> String {
 
 fn collect_shapes(shapes: &[egui::epaint::ClippedShape], out: &mut Vec<PaintedText>) {
     for clipped in shapes {
-        collect_shape(&clipped.shape, out);
+        collect_shape(&clipped.shape, clipped.clip_rect, out);
     }
 }
 
-fn collect_shape(shape: &egui::Shape, out: &mut Vec<PaintedText>) {
+fn collect_shape(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<PaintedText>) {
     match shape {
         egui::Shape::Vec(inner) => {
             for s in inner {
-                collect_shape(s, out);
+                collect_shape(s, clip, out);
             }
         }
         egui::Shape::Text(text_shape) => {
             out.push(PaintedText {
                 text: painted_glyph_text(&text_shape.galley),
                 rect: text_shape.galley.rect.translate(text_shape.pos.to_vec2()),
+                lines: text_shape
+                    .galley
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        row.rect_without_leading_space()
+                            .translate(text_shape.pos.to_vec2())
+                            .intersect(clip)
+                    })
+                    .collect(),
             });
         }
         _ => {}

@@ -23,6 +23,7 @@ impl WhisperDictateApp {
         let mut fail_requested = false;
         let mut stop_requested = false;
 
+        ui.label("");
         ui.vertical(|ui| {
             if let Some(report) = active.as_ref() {
                 let listener_status = if report.listener_installed() {
@@ -69,7 +70,7 @@ impl WhisperDictateApp {
                         }
                     };
                     ui.label(egui::RichText::new(tr(ui, instruction)).color(palette.text));
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui
                             .button(tr_text(ui, &format!("No response - mark {} failed", tr(ui, context.label()))))
                             .clicked()
@@ -137,7 +138,6 @@ impl WhisperDictateApp {
                 }
             }
         });
-        ui.label("");
         ui.end_row();
 
         if start_requested {

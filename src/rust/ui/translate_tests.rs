@@ -207,6 +207,7 @@ fn pages_fit_the_smallest_window_at_large_text() {
     let _lock = crate::test_env_lock::lock_env();
     let _environment = clean_environment();
     let mut outside = BTreeSet::new();
+    let mut overlapping = BTreeSet::new();
     for tab in TRANSLATED_TABS {
         for (state, language) in states(*tab)
             .iter()
@@ -218,17 +219,32 @@ fn pages_fit_the_smallest_window_at_large_text() {
             // A long value scrolls inside its field.
             app.settings.dictionary.clear();
             app.selected_tab = *tab;
-            outside.extend(
-                painted_texts_after_frames(&mut app, egui::vec2(WIDTH, 5_000.0), 4)
-                    .into_iter()
-                    .filter(|painted| painted.rect.right() > WIDTH)
-                    .map(|painted| {
-                        format!("{:.0} {language}: {}", painted.rect.right(), painted.text)
-                    }),
-            );
+            let painted = painted_texts_after_frames(&mut app, egui::vec2(WIDTH, 5_000.0), 4);
+            for (index, text) in painted.iter().enumerate() {
+                if text.rect.right() > WIDTH {
+                    outside.insert(format!(
+                        "{:.0} {language}: {}",
+                        text.rect.right(),
+                        text.text
+                    ));
+                }
+                for other in &painted[index + 1..] {
+                    let overlap = text.lines.iter().any(|line| {
+                        other.lines.iter().any(|other| {
+                            let shared = line.intersect(*other);
+                            shared.width() > 2.0 && shared.height() > 4.0
+                        })
+                    });
+                    if overlap {
+                        overlapping
+                            .insert(format!("{language}: {:?} and {:?}", text.text, other.text));
+                    }
+                }
+            }
         }
     }
     assert!(outside.is_empty(), "runs past the edge: {outside:#?}");
+    assert!(overlapping.is_empty(), "overlaps: {overlapping:#?}");
 }
 
 #[test]
