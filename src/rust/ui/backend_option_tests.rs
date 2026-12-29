@@ -32,7 +32,7 @@ fn stt_backend_dropdown_no_longer_offers_parakeet() {
 fn combo_labels_keep_cloud_backend_distinct_from_openai_provider() {
     assert_eq!(
         selected_option_label("openai", STT_BACKEND_OPTIONS),
-        "Cloud STT (OpenAI/Groq/Custom)"
+        "Online or your own server"
     );
     assert_eq!(
         selected_option_label("openai", CLOUD_PROVIDER_OPTIONS),

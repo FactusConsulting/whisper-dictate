@@ -258,7 +258,7 @@ const GROQ_STT_MODELS: &[&str] = &[
 const OPENAI_STT_MODELS: &[&str] = &[OPENAI_STT_MODEL, crate::cloud_api::OPENAI_LIVE_MODEL];
 const STT_BACKEND_OPTIONS: &[(&str, &str)] = &[
     ("whisper", "Local Whisper"),
-    ("openai", "Cloud STT (OpenAI/Groq/Custom)"),
+    ("openai", "Online or your own server"),
 ];
 const CLOUD_PROVIDER_OPTIONS: &[(&str, &str)] = &[
     ("groq", "Groq"),

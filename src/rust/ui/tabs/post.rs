@@ -191,7 +191,7 @@ impl WhisperDictateApp {
             "Post API key",
             &mut self.post_api_key_input,
             &mut self.post_api_key_reveal_until,
-            "Optional separate API key for cloud post-processing. Stored in the OS credential store as VOICEPI_POST_API_KEY. If empty, the worker falls back to the Cloud STT API key when available.",
+            "Optional separate API key for cloud post-processing. Stored in the OS credential store as VOICEPI_POST_API_KEY. If empty, the worker falls back to the speech recognition key when available.",
         );
         ui.label("");
         ui.horizontal_wrapped(|ui| {
@@ -222,7 +222,7 @@ impl WhisperDictateApp {
         ui.end_row();
         ui.label("");
         let key_help = if self.saved_post_api_key_input.trim().is_empty() {
-            "Optional separate post-processing key. Leave empty to reuse the Cloud STT key when available."
+            "Optional separate post-processing key. Leave empty to reuse the speech recognition key when available."
         } else {
             "Saved post-processing key loaded. Edit and save to replace it, or clear the field and save to remove it."
         };

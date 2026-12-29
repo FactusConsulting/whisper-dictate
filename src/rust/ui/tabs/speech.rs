@@ -14,6 +14,9 @@ impl WhisperDictateApp {
                 stock_model_fits
             };
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
+        ui.add_space(6.0);
+        self.microphone_group(ui, mode);
+        ui.add_space(6.0);
         self.speech_choices(ui, mode, whisper_available);
         ui.add_space(6.0);
 
@@ -52,7 +55,7 @@ impl WhisperDictateApp {
             SttBackendMode::Cloud => self.online_stt_group(ui),
         }
         ui.add_space(6.0);
-        self.general_group(ui, whisper_available);
+        self.language_group(ui, mode);
     }
 
     /// The Whisper group: the VRAM-hinted model picker, the model/VRAM
@@ -81,6 +84,7 @@ impl WhisperDictateApp {
                     ui.label(tr(ui, "Whisper model"));
                     ui.label(tr_text(ui, &format!("Custom GGML file (VOICEPI_WHISPER_MODEL_PATH) — about {required} MiB VRAM required")));
                     ui.end_row();
+                    self.speech_device_row(ui, mode, true);
                     return;
                 }
                 if !stock_model_fits {
@@ -117,18 +121,32 @@ impl WhisperDictateApp {
                      largest compatible GPU are disabled. The runtime checks available VRAM \
                      again before loading. Local Whisper does not fall back to CPU.",
                 );
+                self.speech_device_row(ui, mode, true);
+                if mode == SettingsMode::Simple {
+                    self.selected_whisper_model_row(ui);
+                }
             },
         );
         if mode == SettingsMode::Advanced {
             self.whisper_model_download_section(ui);
-        } else if let Some(entry) = self.pending_whisper_model_entry() {
+        }
+    }
+
+    /// Download state of the chosen model, under the model picker.
+    fn selected_whisper_model_row(&mut self, ui: &mut egui::Ui) {
+        let Some(entry) = self.pending_whisper_model_entry() else {
+            return;
+        };
+        ui.label("");
+        ui.vertical(|ui| {
             self.render_whisper_model_row(
                 ui,
                 entry,
                 self.whisper_model_downloads.any_in_progress(),
                 self.local_only_downloads_blocked(),
             );
-        }
+        });
+        ui.end_row();
     }
 
     fn online_stt_group(&mut self, ui: &mut egui::Ui) {
@@ -140,7 +158,7 @@ impl WhisperDictateApp {
         let title = if self.local_hviske_model().is_some() {
             tr(ui, "Local Hviske")
         } else {
-            ui_text(&language, UiTextKey::SpeechGroupOnline)
+            tr(ui, provider.label())
         };
         scope_group(ui, palette, title, "speech_online", |ui| {
             if provider == CloudProvider::Custom && mode == SettingsMode::Advanced {
@@ -158,7 +176,7 @@ impl WhisperDictateApp {
                 if mode == SettingsMode::Advanced {
                     text_enabled(
                         ui, provider == CloudProvider::Custom,
-                        "Cloud STT API URL", &mut self.settings.stt_base_url,
+                        "Server address (URL)", &mut self.settings.stt_base_url,
                         "Only Custom accepts a user-managed URL. Dictation sends audio and the configured key to this endpoint.",
                     );
                 } else if provider == CloudProvider::Custom {
@@ -188,7 +206,7 @@ impl WhisperDictateApp {
                     &language,
                     true,
                     "stt_timeout_ms",
-                    "Cloud STT timeout ms",
+                    "Longest wait for a reply (ms)",
                     &mut self.settings.stt_timeout_ms,
                     "Network timeout for transcription requests.",
                 );
@@ -199,7 +217,7 @@ impl WhisperDictateApp {
                 password_enabled(
                     ui,
                     true,
-                    "Cloud STT API key",
+                    "API key",
                     &mut self.stt_api_key_input,
                     &mut self.stt_api_key_reveal_until,
                     "Save this provider’s key separately from config.json.",
@@ -209,53 +227,48 @@ impl WhisperDictateApp {
         });
     }
 
-    fn general_group(&mut self, ui: &mut egui::Ui, whisper_available: bool) {
+    fn microphone_group(&mut self, ui: &mut egui::Ui, mode: SettingsMode) {
+        if !setting_visible(mode, "audio_device") {
+            return;
+        }
         let palette = ui_palette(&self.settings.ui_theme);
-        let language = self.settings.ui_language.clone();
-        let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
-        let backend = SttBackendMode::from_raw(&self.settings.stt_backend);
-        let whisper_entry = self.pending_whisper_model_entry();
-        let whisper_device_available = backend == SttBackendMode::Whisper
-            && (whisper_available
-                || whisper_entry
-                    .is_some_and(|entry| self.whisper_model_fits(entry.required_gpu_mib())));
-        let fixed_danish = (backend == SttBackendMode::Whisper
-            && whisper_entry.and_then(|entry| entry.fixed_language) == Some("da"))
-            || (backend == SttBackendMode::Cloud && self.local_hviske_model().is_some());
-        scope_group(
-            ui,
-            palette,
-            ui_text(&language, UiTextKey::SpeechGroupGeneral),
-            "speech_general",
-            |ui| {
-                // Device (advanced; hidden by `setting_visible` in Simple mode)
-                // is extracted into `speech_device_row` in speech_advanced.rs
-                // so gating it doesn't grow this already-large file.
-                self.speech_device_row(ui, mode, whisper_device_available);
-                if setting_visible(mode, "audio_device") {
-                    self.microphone_settings(ui);
+        let heading = tr(ui, "Microphone");
+        scope_group(ui, palette, heading, "speech_microphone", |ui| {
+            self.microphone_settings(ui);
+        });
+    }
+
+    /// Last on the page, because the engine decides which languages there are.
+    fn language_group(&mut self, ui: &mut egui::Ui, mode: SettingsMode) {
+        let palette = ui_palette(&self.settings.ui_theme);
+        let fixed_danish = match SttBackendMode::from_raw(&self.settings.stt_backend) {
+            SttBackendMode::Whisper => {
+                self.pending_whisper_model_entry()
+                    .and_then(|entry| entry.fixed_language)
+                    == Some("da")
+            }
+            SttBackendMode::Cloud => self.local_hviske_model().is_some(),
+        };
+        let heading = tr(ui, "Language");
+        scope_group(ui, palette, heading, "speech_language", |ui| {
+            if setting_visible(mode, "lang") {
+                let language_options = self.speech_languages();
+                if fixed_danish {
+                    ui.label(tr(ui, "Spoken language"));
+                    ui.label(tr(ui, "Danish (fixed by model)"));
+                    ui.end_row();
+                } else if let Some(selected) = combo_help_labeled_short_selection(
+                    ui,
+                    "Spoken language",
+                    &mut self.settings.lang,
+                    language_options,
+                    "Auto detects the spoken language. Danish + English is available with the latest OpenAI models.",
+                ) {
+                    self.record_nullable_selection("lang", &selected);
                 }
-                if setting_visible(mode, "lang") {
-                    let language_options = self.speech_languages();
-                    if fixed_danish {
-                        ui.label(tr(ui, "Language"));
-                        ui.label(tr(ui, "Danish (fixed by model)"));
-                        ui.end_row();
-                    } else if let Some(selected) = combo_help_labeled_short_selection(
-                        ui,
-                        "Language",
-                        &mut self.settings.lang,
-                        language_options,
-                        "Auto detects the spoken language. Danish + English is available with the latest OpenAI models.",
-                    ) {
-                        self.record_nullable_selection("lang", &selected);
-                    }
-                }
-                // Linux keyboard layout (advanced, non-Windows only) is
-                // extracted into speech_advanced.rs alongside the Device row.
-                self.speech_xkb_layout_row(ui, mode);
-            },
-        );
+            }
+            self.speech_xkb_layout_row(ui, mode);
+        });
     }
 
     /// The Microphone picker: a combo over "(System default)" + the refreshed
@@ -421,7 +434,7 @@ impl WhisperDictateApp {
             if ui
                 .add_enabled(
                     remote_allowed && self.background_task.is_none(),
-                    egui::Button::new(tr(ui, "Test cloud API")),
+                    egui::Button::new(tr(ui, "Test connection")),
                 )
                 .on_hover_text(tr(ui, "Checks the selected provider key and model from Rust without starting dictation."))
                 .clicked()

@@ -467,7 +467,7 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn save_stt_api_key_now(&mut self) {
         if self.settings.stt_backend != "openai" {
             self.stt_api_key_status =
-                "API keys are only used when STT backend is Cloud STT.".to_owned();
+                "API keys are only used with an online speech engine.".to_owned();
             return;
         }
         let provider = self.current_cloud_provider();
