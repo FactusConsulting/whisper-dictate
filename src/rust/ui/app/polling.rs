@@ -225,7 +225,7 @@ impl WhisperDictateApp {
             };
             if let Some(chord) = self.hotkey_capture.observe(token, pressed) {
                 self.settings_status =
-                    format!("Captured {chord}. Confirm it in Speech > Hotkey before saving.");
+                    format!("Captured {chord}. Confirm it in Speech > Shortcuts before saving.");
                 break;
             }
         }

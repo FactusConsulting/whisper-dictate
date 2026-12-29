@@ -102,11 +102,11 @@ impl WhisperDictateApp {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(
-                    egui::RichText::new("Local Whisper setup")
+                    egui::RichText::new(tr(ui, "Local Whisper setup"))
                         .strong()
                         .color(palette.warn_text),
                 );
-                ui.label(message);
+                ui.label(tr_text(ui, &message));
                 ui.add_space(4.0);
                 if can_setup_model && !external_path_is_set {
                     if let Some(selected) = visible_entry {
@@ -116,7 +116,7 @@ impl WhisperDictateApp {
                         return;
                     }
                 }
-                if ui.button("Open Speech settings").clicked() {
+                if ui.button(tr(ui, "Open Speech settings")).clicked() {
                     self.select_tab(Tab::Speech);
                 }
             });

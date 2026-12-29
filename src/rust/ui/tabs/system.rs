@@ -160,11 +160,19 @@ pub(in crate::ui) fn text_scale_stepper(
     const STEP: f32 = 0.05;
     let show_help = label_with_help(ui, label, help);
     ui.horizontal(|ui| {
-        if ui.small_button("−").on_hover_text("Smaller text").clicked() {
+        if ui
+            .small_button("−")
+            .on_hover_text(tr(ui, "Smaller text"))
+            .clicked()
+        {
             *value = step_text_scale(value, -STEP);
         }
         ui.add(egui::TextEdit::singleline(value).desired_width(60.0));
-        if ui.small_button("+").on_hover_text("Larger text").clicked() {
+        if ui
+            .small_button("+")
+            .on_hover_text(tr(ui, "Larger text"))
+            .clicked()
+        {
             *value = step_text_scale(value, STEP);
         }
     });

@@ -41,7 +41,7 @@ impl WhisperDictateApp {
                     icons::ICON_REFRESH.codepoint,
                     ui_text(&self.settings.ui_language, UiTextKey::ResetPage),
                 ))
-                .on_hover_text("Reset only the settings shown on this page to the built-in defaults. Save to keep the reset.")
+                .on_hover_text(tr(ui, "Reset only the settings shown on this page to the built-in defaults. Save to keep the reset."))
                 .clicked()
             {
                 self.reset_current_tab_settings();

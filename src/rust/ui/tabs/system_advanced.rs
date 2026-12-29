@@ -61,7 +61,7 @@ impl WhisperDictateApp {
                         ui_text(&self.settings.ui_language, UiTextKey::ReloadConfig),
                     )),
                 )
-                .on_hover_text("Reload the config file from disk.")
+                .on_hover_text(tr(ui, "Reload the config file from disk."))
                 .clicked()
             {
                 self.reload_settings();
@@ -71,7 +71,10 @@ impl WhisperDictateApp {
                     icons::ICON_HEALTH_AND_SAFETY.codepoint,
                     ui_text(&self.settings.ui_language, UiTextKey::Doctor),
                 ))
-                .on_hover_text("Run environment diagnostics and write the result to the log.")
+                .on_hover_text(tr(
+                    ui,
+                    "Run environment diagnostics and write the result to the log.",
+                ))
                 .clicked()
             {
                 self.run_doctor();
@@ -104,7 +107,8 @@ impl WhisperDictateApp {
                 // Hover EXPLAINS the action, then shows the actual path so the
                 // user knows both what the button does and where it lands.
                 .on_hover_text(format!(
-                    "Opens the folder containing config.json.\n{}",
+                    "{}\n{}",
+                    tr(ui, "Opens the folder containing config.json."),
                     self.config_path
                 ))
                 .clicked()
@@ -397,15 +401,15 @@ impl WhisperDictateApp {
                 {
                     self.use_default_metrics_jsonl_path();
                 }
-                if ui.button("Preview metrics").clicked() {
+                if ui.button(tr(ui, "Preview metrics")).clicked() {
                     self.preview_metrics();
                 }
-                if ui.button("Open metrics").clicked() {
+                if ui.button(tr(ui, "Open metrics")).clicked() {
                     self.open_metrics();
                 }
             });
             if !self.metrics_preview.is_empty() {
-                ui.label("Metrics preview");
+                ui.label(tr(ui, "Metrics preview"));
                 let response = ui.add(
                     egui::TextEdit::multiline(&mut self.metrics_preview)
                         .font(egui::TextStyle::Monospace)

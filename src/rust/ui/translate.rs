@@ -12,9 +12,15 @@ use std::sync::LazyLock;
 
 mod quality;
 mod speech;
+mod system;
 mod text_output;
 
-const TABLES: &[&[(&str, &str)]] = &[speech::TEXTS, quality::TEXTS, text_output::TEXTS];
+const TABLES: &[&[(&str, &str)]] = &[
+    speech::TEXTS,
+    quality::TEXTS,
+    text_output::TEXTS,
+    system::TEXTS,
+];
 
 static EXACT: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     let texts = TABLES.iter().copied().flatten().copied();
