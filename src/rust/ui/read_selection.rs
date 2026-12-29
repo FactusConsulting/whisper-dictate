@@ -11,6 +11,9 @@ use crate::hotkey::modifier_match::modifier_family;
 ))]
 mod native;
 
+const READING: &str = "Reading selection. Press the shortcut again to stop.";
+const STOPPED: &str = "Reading stopped.";
+
 #[derive(Default)]
 pub(super) struct Controller {
     status: Option<&'static str>,
@@ -23,8 +26,10 @@ pub(super) struct Controller {
 }
 
 impl Controller {
-    pub(super) fn status(&self) -> Option<&'static str> {
-        self.status
+    /// What the last use did, and whether it failed.
+    pub(super) fn status(&self) -> Option<(&'static str, bool)> {
+        let status = self.status?;
+        Some((status, !matches!(status, READING | STOPPED)))
     }
 }
 

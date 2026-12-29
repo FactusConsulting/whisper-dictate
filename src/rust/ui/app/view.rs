@@ -162,6 +162,7 @@ impl WhisperDictateApp {
             .show(ui, |ui| match self.selected_tab {
                 Tab::Log => self.runtime_tab(ui),
                 Tab::Speech => self.settings_panel(ui, Self::core_tab),
+                Tab::Shortcuts => self.settings_panel(ui, Self::shortcuts_tab),
                 Tab::Quality => self.settings_panel(ui, Self::quality_tab),
                 Tab::Dictionary => self.settings_panel(ui, Self::dictionary_tab),
                 Tab::Output => self.settings_panel(ui, Self::output_tab),

@@ -743,6 +743,7 @@ struct BackgroundTaskResult {
 pub(in crate::ui) enum Tab {
     Log,
     Speech,
+    Shortcuts,
     Quality,
     Dictionary,
     Output,
@@ -752,9 +753,10 @@ pub(in crate::ui) enum Tab {
 }
 
 impl Tab {
-    pub(in crate::ui) const ALL: [Tab; 8] = [
+    pub(in crate::ui) const ALL: [Tab; 9] = [
         Tab::Log,
         Tab::Speech,
+        Tab::Shortcuts,
         Tab::Quality,
         Tab::Dictionary,
         Tab::Output,
@@ -767,6 +769,7 @@ impl Tab {
         match self {
             Tab::Log => ui_text(raw_language, UiTextKey::Log),
             Tab::Speech => ui_text(raw_language, UiTextKey::Speech),
+            Tab::Shortcuts => ui_text(raw_language, UiTextKey::Shortcuts),
             Tab::Quality => ui_text(raw_language, UiTextKey::Quality),
             Tab::Dictionary => ui_text(raw_language, UiTextKey::Dictionary),
             Tab::Output => ui_text(raw_language, UiTextKey::Output),
@@ -780,6 +783,7 @@ impl Tab {
         match self {
             Tab::Log => egui_material_icons::icons::ICON_ARTICLE.codepoint,
             Tab::Speech => egui_material_icons::icons::ICON_MIC.codepoint,
+            Tab::Shortcuts => egui_material_icons::icons::ICON_KEYBOARD.codepoint,
             Tab::Quality => egui_material_icons::icons::ICON_GRAPHIC_EQ.codepoint,
             Tab::Dictionary => egui_material_icons::icons::ICON_BOOK.codepoint,
             Tab::Output => egui_material_icons::icons::ICON_OUTPUT.codepoint,

@@ -89,26 +89,17 @@ fn speech_page_reset_restores_only_speech_settings() {
     assert_eq!(settings.stt_base_url, defaults.stt_base_url);
     assert_eq!(settings.stt_timeout_ms, defaults.stt_timeout_ms);
     assert_eq!(settings.stt_keywords, defaults.stt_keywords);
-    assert_eq!(
-        settings.read_selection_hotkey,
-        defaults.read_selection_hotkey
-    );
-    assert_eq!(settings.tts_voice, defaults.tts_voice);
     assert_eq!(settings.device, defaults.device);
     assert_eq!(settings.audio_device, defaults.audio_device);
     assert_eq!(settings.lang, defaults.lang);
     assert_eq!(settings.xkb_layout, defaults.xkb_layout);
-    assert_eq!(settings.key, defaults.key);
-    assert_eq!(settings.copy_last_hotkey, defaults.copy_last_hotkey);
-    assert_eq!(settings.paste_last_hotkey, defaults.paste_last_hotkey);
-    assert_eq!(settings.toggle_mode, defaults.toggle_mode);
     assert_eq!(settings.post_processor, "groq");
 }
 
 /// Simple mode must only reset the settings it actually shows on
-/// the Speech page — `device`, `stt_timeout_ms`, `xkb_layout`, and
-/// `toggle_mode` are hidden there, so a Simple-mode user who clicks Reset
-/// (seeing only engine/model/provider/key/language/mic) must not have those
+/// the Speech page — `device`, `stt_timeout_ms` and `xkb_layout`
+/// are hidden there, so a Simple-mode user who clicks Reset
+/// (seeing only engine/model/provider/language/mic) must not have those
 /// silently wiped along with the visible fields.
 ///
 /// `stt_base_url` is deliberately asserted as RESET here, not preserved
@@ -133,16 +124,8 @@ fn speech_page_reset_in_simple_mode_only_touches_visible_speech_settings() {
     assert_eq!(settings.stt_provider, defaults.stt_provider);
     assert_eq!(settings.stt_model, defaults.stt_model);
     assert_eq!(settings.stt_keywords, defaults.stt_keywords);
-    assert_eq!(
-        settings.read_selection_hotkey,
-        defaults.read_selection_hotkey
-    );
-    assert_eq!(settings.tts_voice, defaults.tts_voice);
     assert_eq!(settings.audio_device, defaults.audio_device);
     assert_eq!(settings.lang, defaults.lang);
-    assert_eq!(settings.key, defaults.key);
-    assert_eq!(settings.copy_last_hotkey, "ctrl+shift+f8");
-    assert_eq!(settings.paste_last_hotkey, "ctrl+shift+f9");
     // Coupled to the now-reset `stt_provider`: reset with it even though
     // the endpoint row itself is hidden in Simple mode.
     assert_eq!(settings.stt_base_url, defaults.stt_base_url);
@@ -151,7 +134,6 @@ fn speech_page_reset_in_simple_mode_only_touches_visible_speech_settings() {
     assert_eq!(settings.device, "cuda");
     assert_eq!(settings.stt_timeout_ms, "12345");
     assert_eq!(settings.xkb_layout, "dk");
-    assert!(settings.toggle_mode);
 }
 
 /// the provider/endpoint pair must land back in a mutually
@@ -458,4 +440,27 @@ fn profiles_page_reset_restores_only_profiles_json() {
     assert_eq!(settings.profiles_json, defaults.profiles_json);
     assert_eq!(settings.stt_backend, "openai");
     assert_eq!(settings.post_processor, "groq");
+}
+
+#[test]
+fn shortcuts_page_reset_only_touches_the_shortcuts_it_shows() {
+    let defaults = AppSettings::default();
+    for mode in [SettingsMode::Simple, SettingsMode::Advanced] {
+        let mut settings = changed_settings();
+        reset_tab_settings(&mut settings, Tab::Shortcuts, mode);
+
+        assert_eq!(settings.key, defaults.key);
+        assert_eq!(
+            settings.read_selection_hotkey,
+            defaults.read_selection_hotkey
+        );
+        assert_eq!(settings.tts_voice, defaults.tts_voice);
+        let hidden_kept = mode == SettingsMode::Simple;
+        assert_eq!(settings.toggle_mode, hidden_kept);
+        assert_eq!(settings.copy_last_hotkey == "ctrl+shift+f8", hidden_kept);
+        assert_eq!(settings.paste_last_hotkey == "ctrl+shift+f9", hidden_kept);
+        // The Speech page is untouched.
+        assert_eq!(settings.stt_provider, "groq");
+        assert_eq!(settings.device, "cuda");
+    }
 }

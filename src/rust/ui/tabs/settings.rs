@@ -76,7 +76,7 @@ impl WhisperDictateApp {
             ],
             Tab::System => vec![("metrics_jsonl", self.settings.metrics_jsonl.clone())],
             Tab::Post => vec![("post_redact_terms", self.settings.post_redact_terms.clone())],
-            Tab::Log | Tab::Quality | Tab::Profiles => Vec::new(),
+            Tab::Log | Tab::Shortcuts | Tab::Quality | Tab::Profiles => Vec::new(),
         };
         // Only track a nullable-clear intent for a key that was ACTUALLY reset
         // above (Simple mode may have skipped it because it's hidden there)
@@ -162,12 +162,6 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             if setting_visible(mode, "stt_keywords") {
                 settings.stt_keywords = defaults.stt_keywords;
             }
-            if setting_visible(mode, "read_selection_hotkey") {
-                settings.read_selection_hotkey = defaults.read_selection_hotkey;
-            }
-            if setting_visible(mode, "tts_voice") {
-                settings.tts_voice = defaults.tts_voice;
-            }
             if setting_visible(mode, "stt_timeout_ms") {
                 settings.stt_timeout_ms = defaults.stt_timeout_ms;
             }
@@ -182,6 +176,14 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             }
             if setting_visible(mode, "xkb_layout") {
                 settings.xkb_layout = defaults.xkb_layout;
+            }
+        }
+        Tab::Shortcuts => {
+            if setting_visible(mode, "read_selection_hotkey") {
+                settings.read_selection_hotkey = defaults.read_selection_hotkey;
+            }
+            if setting_visible(mode, "tts_voice") {
+                settings.tts_voice = defaults.tts_voice;
             }
             if setting_visible(mode, "key") {
                 settings.key = defaults.key;

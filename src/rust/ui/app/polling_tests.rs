@@ -53,7 +53,7 @@ fn hidden_logic_drains_worker_events_without_a_ui_pass() {
 }
 
 #[test]
-fn leaving_the_speech_tab_cancels_capture() {
+fn leaving_the_shortcuts_page_cancels_capture() {
     let mut app = test_app(AppSettings::default());
     app.hotkey_capture.start();
     app.selected_tab = crate::ui::Tab::Log;
@@ -61,7 +61,7 @@ fn leaving_the_speech_tab_cancels_capture() {
     app.cancel_hotkey_capture_if_hidden();
 
     assert_eq!(app.hotkey_capture, HotkeyCaptureState::Idle);
-    assert!(app.settings_status.contains("Speech tab"));
+    assert!(app.settings_status.contains("Shortcuts page"));
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn entering_compact_mode_stops_the_guided_hotkey_process() {
     let mut app = test_app(AppSettings::default());
     let (session, _tx) = HotkeyVerificationSession::synthetic("pause", "test-stub");
     app.hotkey_verification_session = Some(session);
-    app.selected_tab = crate::ui::Tab::Speech;
+    app.selected_tab = crate::ui::Tab::Shortcuts;
     app.compact_mode = true;
 
     app.cancel_hotkey_verification_if_controls_hidden();

@@ -167,8 +167,8 @@ For manual coverage of local STT:
 
 ## Physical hotkey focus matrix
 
-Stop normal dictation. On Windows and X11, open **Speech > Test shortcut in
-both windows** and record the actual installed driver plus the two visible
+Stop normal dictation. On Windows and X11, open **Speech > Test
+shortcut** and record the actual installed driver plus the two visible
 results. On Wayland, confirm that the control is disabled and both focus
 results are documented as unavailable. The diagnostic must not open the
 microphone, load Whisper, or inject text.

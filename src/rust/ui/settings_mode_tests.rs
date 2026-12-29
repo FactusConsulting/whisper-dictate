@@ -13,7 +13,14 @@
 
 use super::*;
 
-const SIMPLE_VISIBLE_TABS: &[Tab] = &[Tab::Log, Tab::Speech, Tab::Output, Tab::Post, Tab::System];
+const SIMPLE_VISIBLE_TABS: &[Tab] = &[
+    Tab::Log,
+    Tab::Speech,
+    Tab::Shortcuts,
+    Tab::Output,
+    Tab::Post,
+    Tab::System,
+];
 const SIMPLE_HIDDEN_TABS: &[Tab] = &[Tab::Quality, Tab::Dictionary, Tab::Profiles];
 
 #[test]

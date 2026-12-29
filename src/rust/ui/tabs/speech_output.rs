@@ -3,58 +3,102 @@
 use super::*;
 
 impl WhisperDictateApp {
-    pub(super) fn read_selection_group(&mut self, ui: &mut egui::Ui) {
+    /// Voice and key are shown once a shortcut turns read-aloud on.
+    pub(super) fn read_selection_group(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
         let blocked = self.speech_remote_blocked();
-        let palette = ui_palette(&self.settings.ui_theme);
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new(tr(ui, "Read selection aloud – OpenAI"))
-            .default_open(!self.settings.read_selection_hotkey.trim().is_empty())
-            .show(ui, |ui| {
-                ui.label(tr(ui, "This paid feature sends selected text to OpenAI and plays an AI-generated voice. It is disabled in local-only mode."));
-                if blocked {
-                    ui.colored_label(palette.warn_text, tr(ui, "Local-only mode is active. No selected text will be sent."));
-                }
-                settings_grid("read_selection_settings").show(ui, |ui| {
-                    text_help_short(ui, "Read selection shortcut", &mut self.settings.read_selection_hotkey,
-                        "Example: ctrl+alt+r. Press again to stop playback. Leave blank to disable. Save settings to apply.");
-                    if let Err(message) = read_selection::validate(&self.settings) {
-                        ui.label("");
-                        ui.colored_label(palette.warn_text, tr_text(ui, &message));
-                        ui.end_row();
+        let heading = tr(ui, "Read selected text aloud");
+        scope_group(ui, palette, heading, "read_selection_settings", |ui| {
+            text_help_short(
+                ui,
+                "Read-aloud shortcut",
+                &mut self.settings.read_selection_hotkey,
+                "Select text in another program and press the shortcut, for example ctrl+alt+r. Press it again to stop. Leave it empty to turn this off.",
+            );
+            self.read_selection_status(ui, palette, blocked);
+            if self.settings.read_selection_hotkey.trim().is_empty() {
+                return;
+            }
+            self.read_selection_voice(ui);
+            self.read_selection_key_row(ui);
+        });
+        self.openai_key_dialog(ui);
+    }
+
+    /// One line under the shortcut: a problem, what the last use did, or what
+    /// read-aloud costs.
+    fn read_selection_status(&self, ui: &mut egui::Ui, palette: UiPalette, blocked: bool) {
+        let empty = self.settings.read_selection_hotkey.trim().is_empty();
+        let status = self.read_selection.status().filter(|_| !empty);
+        let (message, color) = if blocked {
+            (
+                "Local-only mode is active. No selected text will be sent.".to_owned(),
+                palette.warn_text,
+            )
+        } else if let Err(problem) = read_selection::validate(&self.settings) {
+            (problem, palette.warn_text)
+        } else if let Some((message, failed)) = status {
+            let color = if failed {
+                palette.warn_text
+            } else {
+                palette.text_muted
+            };
+            (message.to_owned(), color)
+        } else {
+            (String::new(), palette.text_muted)
+        };
+        if !message.is_empty() {
+            ui.label("");
+            wrapped(ui, egui::RichText::new(tr_text(ui, &message)).color(color));
+            ui.end_row();
+        }
+        ui.label("");
+        let notice = tr(
+            ui,
+            "This paid feature sends selected text to OpenAI and plays an AI-generated voice.",
+        );
+        wrapped(ui, egui::RichText::new(notice).color(palette.text_muted));
+        ui.end_row();
+    }
+
+    fn read_selection_voice(&mut self, ui: &mut egui::Ui) {
+        ui.label(tr(ui, "AI voice"));
+        let voice = &mut self.settings.tts_voice;
+        egui::ComboBox::from_id_salt("tts_voice")
+            .selected_text(voice.as_str())
+            .show_ui(ui, |ui| {
+                let voices = &config::runtime_settings()
+                    .iter()
+                    .find(|row| row.key == "tts_voice")
+                    .expect("tts_voice is a schema setting")
+                    .choices;
+                for name in voices {
+                    if ui.selectable_label(voice == name, name).clicked() {
+                        voice.clone_from(name);
                     }
-                    ui.label(tr(ui, "AI voice"));
-                    let voice = &mut self.settings.tts_voice;
-                    egui::ComboBox::from_id_salt("tts_voice")
-                        .selected_text(voice.as_str())
-                        .show_ui(ui, |ui| {
-                            let voices = &config::runtime_settings().iter()
-                                .find(|row| row.key == "tts_voice")
-                                .expect("tts_voice is a schema setting").choices;
-                            for name in voices {
-                                if ui.selectable_label(voice == name, name).clicked() {
-                                    voice.clone_from(name);
-                                }
-                            }
-                        });
-                    ui.end_row();
-                    ui.label(tr(ui, "OpenAI API key"));
-                    ui.horizontal_wrapped(|ui| {
-                        let editing_openai = self.current_cloud_provider() == CloudProvider::OpenAi
-                            && self.stt_api_key_input != self.saved_stt_api_key_input;
-                        if ui.add_enabled(!editing_openai, egui::Button::new(tr(ui, "Manage OpenAI key…")))
-                            .on_disabled_hover_text(tr(ui, "Save or discard the pending OpenAI dictation key first."))
-                            .clicked() {
-                            self.read_selection_key = Some(String::new());
-                        }
-                        ui.hyperlink_to(tr(ui, "Get an OpenAI key"), OPENAI_KEYS_URL);
-                    });
-                    ui.end_row();
-                });
-                if let Some(message) = self.read_selection.status() {
-                    ui.label(tr_text(ui, message));
                 }
             });
-        self.openai_key_dialog(ui);
+        ui.end_row();
+    }
+
+    fn read_selection_key_row(&mut self, ui: &mut egui::Ui) {
+        ui.label(tr(ui, "OpenAI API key"));
+        ui.horizontal_wrapped(|ui| {
+            let editing_openai = self.current_cloud_provider() == CloudProvider::OpenAi
+                && self.stt_api_key_input != self.saved_stt_api_key_input;
+            let manage = egui::Button::new(tr(ui, "Manage OpenAI key…"));
+            if ui
+                .add_enabled(!editing_openai, manage)
+                .on_disabled_hover_text(tr(
+                    ui,
+                    "Save or discard the pending OpenAI dictation key first.",
+                ))
+                .clicked()
+            {
+                self.read_selection_key = Some(String::new());
+            }
+            ui.hyperlink_to(tr(ui, "Get an OpenAI key"), OPENAI_KEYS_URL);
+        });
+        ui.end_row();
     }
 
     fn openai_key_dialog(&mut self, ui: &mut egui::Ui) {
