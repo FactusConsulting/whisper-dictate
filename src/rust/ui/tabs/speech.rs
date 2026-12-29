@@ -274,15 +274,12 @@ impl WhisperDictateApp {
             "speech_shortcuts",
             |ui| {
                 if setting_visible(mode, "key") {
-                    hotkey_help(
+                    shortcut_field(
                         ui,
-                        &language,
                         palette,
                         "Dictation shortcut",
                         &mut self.settings.key,
-                        "Hold-to-talk key or chord. Native choices include pause, f1-f12, space, \
-                         esc, tab, enter, and generic ctrl/shift/alt/cmd/win modifiers. \
-                         Join keys with '+'. Capability is checked against this session's selected driver.",
+                        "The key or keys you hold down while you speak. Put '+' between keys, for example ctrl+f9.",
                         self.installed_hotkey.as_ref(),
                     );
                     self.hotkey_capture_controls(ui, palette);
@@ -297,46 +294,51 @@ impl WhisperDictateApp {
 
     fn hotkey_capture_controls(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
         ui.label("");
-        ui.vertical(|ui| {
-            match self.hotkey_capture.clone() {
-                HotkeyCaptureState::Idle => {
-                    let capture_enabled = self.hotkey_verification_session.is_none();
-                    if ui
-                        .add_enabled(capture_enabled, egui::Button::new(tr(ui, "Capture shortcut")))
-                        .clicked()
-                    {
-                        self.start_hotkey_capture();
-                    }
-                    ui.label(
-                        egui::RichText::new(
-                            tr(ui, "Capture records supported keys exposed by the window. Use `wd hotkey capture` for global diagnostics."),
-                        )
-                        .color(palette.text_muted),
-                    );
+        ui.vertical(|ui| match self.hotkey_capture.clone() {
+            HotkeyCaptureState::Idle => {
+                let capture_enabled = self.hotkey_verification_session.is_none();
+                if ui
+                    .add_enabled(
+                        capture_enabled,
+                        egui::Button::new(tr(ui, "Capture shortcut")),
+                    )
+                    .clicked()
+                {
+                    self.start_hotkey_capture();
                 }
-                HotkeyCaptureState::Listening { .. } => {
-                    ui.label(
-                        egui::RichText::new(tr(ui, "Listening - press and release the complete shortcut"))
-                            .strong()
-                            .color(palette.accent_blue),
-                    );
+                ui.label(
+                    egui::RichText::new(tr(
+                        ui,
+                        "Choose the shortcut by pressing it instead of typing it.",
+                    ))
+                    .color(palette.text_muted),
+                );
+            }
+            HotkeyCaptureState::Listening { .. } => {
+                ui.label(
+                    egui::RichText::new(tr(
+                        ui,
+                        "Listening - press and release the complete shortcut",
+                    ))
+                    .strong()
+                    .color(palette.accent_blue),
+                );
+                if ui.button(tr(ui, "Cancel")).clicked() {
+                    self.hotkey_capture.cancel();
+                    self.settings_status.clear();
+                }
+            }
+            HotkeyCaptureState::Pending(chord) => {
+                ui.label(tr_text(ui, &format!("Captured: {chord}")));
+                ui.horizontal(|ui| {
+                    if ui.button(tr(ui, "Apply")).clicked() {
+                        self.apply_captured_hotkey(&chord);
+                    }
                     if ui.button(tr(ui, "Cancel")).clicked() {
                         self.hotkey_capture.cancel();
                         self.settings_status.clear();
                     }
-                }
-                HotkeyCaptureState::Pending(chord) => {
-                    ui.label(tr_text(ui, &format!("Captured: {chord}")));
-                    ui.horizontal(|ui| {
-                        if ui.button(tr(ui, "Apply")).clicked() {
-                            self.apply_captured_hotkey(&chord);
-                        }
-                        if ui.button(tr(ui, "Cancel")).clicked() {
-                            self.hotkey_capture.cancel();
-                            self.settings_status.clear();
-                        }
-                    });
-                }
+                });
             }
         });
         ui.end_row();

@@ -113,32 +113,6 @@ pub(in crate::ui) enum UiTextKey {
     /// (e.g. "Range: 1–10."). Localized so a Danish help string isn't followed
     /// by an English "Range:".
     Range,
-    /// Inline feedback when the chord syntax is accepted.
-    HotkeyValid,
-    /// Inline feedback prefix when the hotkey chord is empty.
-    HotkeyEmpty,
-    /// Inline feedback prefix when a `+`-separated token is blank.
-    HotkeyEmptyToken,
-    /// Inline feedback prefix for an unknown token; followed by the token.
-    HotkeyUnknownToken,
-    /// Inline feedback prefix for a repeated token; followed by the token.
-    HotkeyDuplicateToken,
-    /// Capability warning for a known but non-portable key.
-    HotkeyWarningUnsupported,
-    /// Capability warning for the Windows low-level fallback path.
-    HotkeyWarningWindowsFallback,
-    /// Preflight found a concrete listener that can install the chord.
-    HotkeyInstallable,
-    /// Concrete listener/chord installed by the running runtime.
-    HotkeyInstalled,
-    /// Reference line label for native modifier tokens.
-    HotkeyRefModifiers,
-    /// Reference line label for native trigger tokens.
-    HotkeyRefKeys,
-    /// Reference line label for native listener limits.
-    HotkeyRefLimits,
-    /// Reference line describing native listener limits.
-    HotkeyRefLimitsText,
     /// Badge label for the per-utterance health card graded "perfect".
     HealthPerfect,
     /// Badge label for the per-utterance health card graded "good".
@@ -395,23 +369,6 @@ impl UiTextKey {
                 minimum 5). Also settable via VOICEPI_UPDATE_CHECK_INTERVAL_MINUTES."
             }
             UiTextKey::Range => "Range",
-            UiTextKey::HotkeyValid => "Valid syntax",
-            UiTextKey::HotkeyEmpty => "Hotkey is empty",
-            UiTextKey::HotkeyEmptyToken => "Empty key between '+' separators",
-            UiTextKey::HotkeyUnknownToken => "Unknown key",
-            UiTextKey::HotkeyDuplicateToken => "Duplicate key",
-            UiTextKey::HotkeyWarningUnsupported => "Unsupported by the selected listener",
-            UiTextKey::HotkeyWarningWindowsFallback => {
-                "Fallback/focus risk; run the guided test. Preflight driver"
-            }
-            UiTextKey::HotkeyInstallable => "Installable, not yet verified. Preflight driver",
-            UiTextKey::HotkeyInstalled => "Installed listener",
-            UiTextKey::HotkeyRefModifiers => "Native modifiers",
-            UiTextKey::HotkeyRefKeys => "Native triggers",
-            UiTextKey::HotkeyRefLimits => "Limits",
-            UiTextKey::HotkeyRefLimitsText => {
-                "F13+, navigation, media, and lock keys are not supported by every native listener. Letter/digit triggers are Windows-only and are not accepted by the cross-platform UI. Windows uses the fallback listener for side-specific, modifier-only, or multi-trigger chords."
-            }
             UiTextKey::HealthPerfect => "Perfect",
             UiTextKey::HealthGood => "Good",
             UiTextKey::HealthFair => "Fair",
@@ -451,8 +408,12 @@ impl UiTextKey {
             UiTextKey::MicLimitReached => "Limit reached",
             UiTextKey::MicPressToFinish => "Press to finish",
             UiTextKey::MicReleaseToFinish => "Release to finish",
-            UiTextKey::MicPressToTranscribe => "Press the shortcut again to transcribe the recording.",
-            UiTextKey::MicReleaseToTranscribe => "Release the shortcut to transcribe the recording.",
+            UiTextKey::MicPressToTranscribe => {
+                "Press the shortcut again to transcribe the recording."
+            }
+            UiTextKey::MicReleaseToTranscribe => {
+                "Release the shortcut to transcribe the recording."
+            }
             UiTextKey::MicMeterInactive => "Not recording",
             UiTextKey::MicLevelPending => "Waiting for audio level",
             UiTextKey::DeviceUnusableTitle => "Microphone unavailable",
@@ -657,29 +618,14 @@ impl UiTextKey {
                 minimum 5). Kan også sættes via VOICEPI_UPDATE_CHECK_INTERVAL_MINUTES."
             }
             UiTextKey::Range => "Interval",
-            UiTextKey::HotkeyValid => "Gyldig syntaks",
-            UiTextKey::HotkeyEmpty => "Genvejstast er tom",
-            UiTextKey::HotkeyEmptyToken => "Tom tast mellem '+'-skilletegn",
-            UiTextKey::HotkeyUnknownToken => "Ukendt tast",
-            UiTextKey::HotkeyDuplicateToken => "Gentaget tast",
-            UiTextKey::HotkeyWarningUnsupported => "Ikke understøttet af den valgte lytter",
-            UiTextKey::HotkeyWarningWindowsFallback => {
-                "Fallback-/fokusrisiko; kør den guidede test. Forhåndstjekket driver"
-            }
-            UiTextKey::HotkeyInstallable => "Kan installeres, endnu ikke verificeret. Forhåndstjekket driver",
-            UiTextKey::HotkeyInstalled => "Installeret lytter",
-            UiTextKey::HotkeyRefModifiers => "Native modifikatorer",
-            UiTextKey::HotkeyRefKeys => "Native taster",
-            UiTextKey::HotkeyRefLimits => "Begrænsninger",
-            UiTextKey::HotkeyRefLimitsText => {
-                "F13+, navigation, medier og låsetaster understøttes ikke af alle native lyttere. Bogstav-/ciffertaster er kun til Windows og accepteres ikke i den tværplatforms UI. Windows bruger fallback-lytteren til sidebestemte, modifikator-only eller fler-taste-genveje."
-            }
             UiTextKey::HealthPerfect => "Perfekt",
             UiTextKey::HealthGood => "God",
             UiTextKey::HealthFair => "Middel",
             UiTextKey::HealthPoor => "Ubrugelig",
             UiTextKey::MicQualityTooQuiet => "Mikrofonkvalitet: Lav — signalet er for svagt",
-            UiTextKey::MicQualityLowSnr => "Mikrofonkvalitet: Lav — svagt signal i forhold til støjen",
+            UiTextKey::MicQualityLowSnr => {
+                "Mikrofonkvalitet: Lav — svagt signal i forhold til støjen"
+            }
             UiTextKey::MicQualityClipRisk => "Mikrofonkvalitet: Lav — risiko for overstyring",
             UiTextKey::MicQualityQuiet => "Mikrofonkvalitet: Tilstrækkelig — lavt signalniveau",
             UiTextKey::MicQualityHot => "Mikrofonkvalitet: Tilstrækkelig — højt signalniveau",
@@ -713,7 +659,9 @@ impl UiTextKey {
             UiTextKey::MicLimitReached => "Grænse nået",
             UiTextKey::MicPressToFinish => "Tryk for at afslutte",
             UiTextKey::MicReleaseToFinish => "Slip for at afslutte",
-            UiTextKey::MicPressToTranscribe => "Tryk på genvejen igen for at transskribere optagelsen.",
+            UiTextKey::MicPressToTranscribe => {
+                "Tryk på genvejen igen for at transskribere optagelsen."
+            }
             UiTextKey::MicReleaseToTranscribe => "Slip genvejen for at transskribere optagelsen.",
             UiTextKey::MicMeterInactive => "Optager ikke",
             UiTextKey::MicLevelPending => "Afventer lydniveau",
