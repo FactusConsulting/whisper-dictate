@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 
-use super::{conflicts, egui, parse, validate, AppSettings, WhisperDictateApp};
+use super::{conflicts, egui, parse, validate, AppSettings, WhisperDictateApp, READING, STOPPED};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -16,11 +16,10 @@ mod windows;
 use windows as platform;
 
 const MAX_CHARS: usize = 3000;
-const NO_SELECTION: &str = "Select text in a focused, accessible text control and try again.";
+const NO_SELECTION: &str = "No selected text was found. Select text in another program, then press the read-aloud shortcut. Some programs do not let other apps read their text.";
 const LOCAL_ONLY: &str = "Local-only mode blocks reading aloud with OpenAI.";
 const UNAVAILABLE: &str = "Could not register the read-aloud shortcut. Choose another shortcut.";
 const STALE: &str = "Selection expired. Press the read-aloud shortcut again.";
-const STOPPED: &str = "Reading stopped.";
 const WORKER_ERROR: &str = "The read-aloud worker stopped unexpectedly.";
 
 type Result<T, E = &'static str> = std::result::Result<T, E>;
@@ -258,7 +257,7 @@ impl WhisperDictateApp {
         match Job::start(press, self.saved_settings.tts_voice.clone(), ctx) {
             Ok(job) => {
                 state.job = Some(job);
-                controller.status = Some("Reading selection. Press the shortcut again to stop.");
+                controller.status = Some(READING);
             }
             Err(message) => controller.status = Some(message),
         }

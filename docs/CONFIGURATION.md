@@ -75,8 +75,8 @@ never retried; the Start button stays available.
 
 The Settings sidebar has a **Simple / Advanced** switch above the tab list.
 **Simple** narrows the UI to a handful of essential settings — speech engine,
-cloud provider, model, cloud API key, language, push-to-talk key, microphone
-(Speech tab), inject mode (Output tab), post processor + post mode and the
+cloud provider, model, cloud API key, language and microphone
+(Speech tab), the dictation and read-aloud shortcuts (Shortcuts tab), inject mode (Output tab), post processor + post mode and the
 post API key (Post tab), and UI language/theme plus the
 "start dictation on launch" toggle (System tab) —
 and hides the Quality, Dictionary, and Profiles tabs entirely.
@@ -633,7 +633,7 @@ modifier-only, or multi-trigger chords fall back to `rdev`; Settings labels
 that route as a focus risk instead of promising it will work. X11 uses `rdev`;
 Wayland uses `evdev` when the session and device permissions permit it.
 
-Use **Test shortcut in both windows** on the Speech page after stopping normal
+Use **Test shortcut** on the Shortcuts page after stopping normal
 dictation. The control is available on Windows and X11; Wayland and other
 sessions without a portable foreground-process owner leave it disabled. The
 diagnostic installs the same native listener in a temporary `wd` child process,
@@ -643,7 +643,7 @@ microphone, load a model, transcribe, or inject text. It asks for one full
 press/release while another window is focused and one while WhisperDictate is
 focused, then shows both results separately. Results live only for the current
 GUI session and never rewrite the configured chord or driver. Leaving the
-Speech page or entering compact mode stops the child. If either test fails,
+Shortcuts page or entering compact mode stops the child. If either test fails,
 use the default `pause` chord or test another chord. Each chord transition is
 classified at the listener action source against the GUI process that owns the
 foreground window. Wayland does not expose a portable foreground-window owner
@@ -654,7 +654,7 @@ All physical keys cannot be made equally reliable across operating systems:
 some are not exposed by the Rust event library, some are consumed by firmware
 or desktop software, and Windows global registration has the limits above.
 
-In the Speech settings page, **Capture shortcut** records the supported key
+On the Shortcuts page, **Capture shortcut** records the supported key
 events delivered to the window, shows the canonical chord, and requires an
 explicit **Apply** before the value changes. For a global capture session from
 a terminal, run `wd hotkey capture --configure --driver auto`; release the
@@ -1097,7 +1097,7 @@ apply them to the configured dictionary when they look correct.
 
 ### Read selected text aloud
 
-In **Settings > Speech**, open **Read selection aloud**. Save an OpenAI API key
+In **Settings > Shortcuts**, set a **Read-aloud shortcut**. Save an OpenAI API key
 or set `OPENAI_API_KEY`. Choose a voice and a dedicated shortcut such as
 `ctrl+shift+f8`. Save your changes. Leave the shortcut blank to disable the feature.
 

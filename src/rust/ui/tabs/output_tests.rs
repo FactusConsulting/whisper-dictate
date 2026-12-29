@@ -113,17 +113,3 @@ fn recognition_hints_are_on_the_dictionary_page_even_without_a_dictionary() {
     let texts = rendered_texts_for_tab(&mut app, Tab::Quality);
     assert!(!contains_text(&texts, "Words and context"));
 }
-
-#[test]
-fn shortcuts_have_their_own_group_in_both_modes() {
-    for mode in [SettingsMode::Simple, SettingsMode::Advanced] {
-        let mut app = app_in_mode(mode);
-        let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
-        assert!(texts.contains("Shortcuts"), "{texts:?}");
-        assert!(contains_text(&texts, "Dictation shortcut"));
-        assert_eq!(
-            contains_text(&texts, "Paste last shortcut"),
-            mode == SettingsMode::Advanced && cfg!(windows)
-        );
-    }
-}

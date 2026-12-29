@@ -39,12 +39,7 @@ fn simple_mode_hides_advanced_only_speech_rows() {
     app.gpu_total_mb = Some(8192);
     let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-    for hidden in [
-        "Device",
-        "Press to start, press to stop",
-        "Cloud STT API URL",
-        "Cloud STT timeout ms",
-    ] {
+    for hidden in ["Device", "Cloud STT API URL", "Cloud STT timeout ms"] {
         assert!(
             !contains_text(&texts, hidden),
             "'{hidden}' must be hidden in Simple mode, got: {texts:?}"
@@ -80,9 +75,7 @@ fn simple_mode_shows_tasks_and_only_local_controls_for_whisper() {
         "OpenAI – Live",
         "Groq",
         "Custom endpoint",
-        "Read selection aloud",
         "Language",
-        "Dictation shortcut",
         "Microphone",
     ] {
         assert!(
@@ -121,10 +114,7 @@ fn advanced_mode_shows_only_the_selected_engines_controls() {
         app.settings.stt_provider = provider.to_owned();
         let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-        for label in visible
-            .iter()
-            .chain(&["Speech engine", "Press to start, press to stop"])
-        {
+        for label in visible.iter().chain(&["Speech engine"]) {
             assert!(
                 texts.contains(*label),
                 "'{label}' missing for {backend}/{provider}: {texts:?}"
@@ -214,29 +204,6 @@ fn simple_openai_live_shows_streaming_notice_and_mixed_hints_not_local_controls(
         "Send dictionary keywords",
         "streams audio",
         "Cloud STT API key",
-    ] {
-        assert!(
-            contains_text(&texts, expected),
-            "missing {expected}: {texts:?}"
-        );
-    }
-}
-
-#[test]
-fn read_aloud_discloses_the_destination_cost_and_local_only_restriction() {
-    let mut app = app_in_mode_with_settings(SettingsMode::Simple, |settings| {
-        settings.read_selection_hotkey = "ctrl+alt+r".to_owned();
-        settings.local_only = true;
-    });
-    let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
-    for expected in [
-        "Read selection shortcut",
-        "AI voice",
-        "paid feature",
-        "selected text to OpenAI",
-        "AI-generated voice",
-        "Local-only mode is active",
-        "Manage OpenAI key",
     ] {
         assert!(
             contains_text(&texts, expected),

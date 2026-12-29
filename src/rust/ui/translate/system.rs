@@ -3,6 +3,7 @@
 #[rustfmt::skip]
 pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Profiles", "Profiler"),
+    ("Shortcuts", "Genveje"),
     ("Profiles override settings per target app. When the focused window's title or process matches a profile, that profile's settings apply just for that window — e.g. English + paste mode in your code editor, or a different language in Slack — and revert when you switch away.", "Med profiler kan du have andre indstillinger i bestemte programmer. Når det aktive vindues titel eller proces passer til en profil, gælder profilens indstillinger kun for det vindue, fx engelsk og paste i din kodeeditor eller et andet sprog i Slack. De gælder ikke længere, når du skifter vindue."),
     ("Format: a JSON array of objects, each with \"name\", a \"match\" on \"title\"/\"process\" (a string or list; case-insensitive substring), and \"settings\" (config keys to override). The first matching profile wins; the active one is logged as \"[profile] active: …\". The starter entry below is inert until you edit its match. Full reference: docs/CONFIGURATION.md → Target profiles.", "Format: en JSON-liste af objekter med \"name\", \"match\" på \"title\"/\"process\" (en tekst eller en liste; en del af navnet er nok, og store og små bogstaver er ligegyldige) og \"settings\" (de indstillinger, der skal ændres). Den første profil, der passer, bruges, og den står i loggen som \"[profile] active: …\". Eksemplet nedenfor gør ikke noget, før du retter dets \"match\". Se docs/CONFIGURATION.md → Target profiles."),
     ("Profiles JSON", "Profiler (JSON)"),
@@ -47,8 +48,8 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Verifying {model}. Recording stays disabled until verification completes.", "Kontrollerer {model}. Du kan optage, når det er færdigt."),
     ("Download {model} before starting local dictation.", "Hent {model}, før du starter lokal diktering."),
     ("Save changed settings and any edited cloud API key.", "Gemmer ændrede indstillinger og API-nøgler."),
-    ("Press to start, press again to stop. Change it in Speech → Shortcuts.", "Tryk for at starte, og tryk igen for at stoppe. Genvejen ændres under Tale → Genveje."),
-    ("Hold to dictate. Change it in Speech → Shortcuts.", "Hold nede for at diktere. Genvejen ændres under Tale → Genveje."),
+    ("Press to start, press again to stop. Change it under Shortcuts.", "Tryk for at starte, og tryk igen for at stoppe. Den ændres under Genveje."),
+    ("Hold to dictate. Change it under Shortcuts.", "Hold nede for at diktere. Den ændres under Genveje."),
     ("Compact mode — small always-on-top strip", "Kompakt visning — en smal bjælke, der altid ligger øverst"),
     ("Reset only the settings shown on this page to the built-in defaults. Save to keep the reset.", "Nulstiller kun indstillingerne på denne side. Gem for at beholde ændringen."),
     ("Open whisper-dictate releases", "Åbn alle versioner af whisper-dictate"),

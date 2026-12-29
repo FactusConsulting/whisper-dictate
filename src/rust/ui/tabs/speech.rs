@@ -53,9 +53,6 @@ impl WhisperDictateApp {
         }
         ui.add_space(6.0);
         self.general_group(ui, whisper_available);
-        ui.add_space(6.0);
-        self.shortcuts_group(ui);
-        self.read_selection_group(ui);
     }
 
     /// The Whisper group: the VRAM-hinted model picker, the model/VRAM
@@ -259,115 +256,6 @@ impl WhisperDictateApp {
                 self.speech_xkb_layout_row(ui, mode);
             },
         );
-    }
-
-    /// Every keyboard shortcut except read-aloud, which stays with its notice
-    /// that text is sent to OpenAI.
-    fn shortcuts_group(&mut self, ui: &mut egui::Ui) {
-        let palette = ui_palette(&self.settings.ui_theme);
-        let language = self.settings.ui_language.clone();
-        let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
-        scope_group(
-            ui,
-            palette,
-            ui_text(&language, UiTextKey::SpeechGroupShortcuts),
-            "speech_shortcuts",
-            |ui| {
-                if setting_visible(mode, "key") {
-                    shortcut_field(
-                        ui,
-                        palette,
-                        "Dictation shortcut",
-                        &mut self.settings.key,
-                        "The key or keys you hold down while you speak. Put '+' between keys, for example ctrl+f9.",
-                        self.installed_hotkey.as_ref(),
-                    );
-                    self.hotkey_capture_controls(ui, palette);
-                    self.hotkey_verification_controls(ui, palette);
-                }
-                self.speech_toggle_mode_row(ui, mode);
-                #[cfg(windows)]
-                self.speech_windows_shortcut_rows(ui, mode, palette);
-            },
-        );
-    }
-
-    fn hotkey_capture_controls(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
-        ui.label("");
-        ui.vertical(|ui| match self.hotkey_capture.clone() {
-            HotkeyCaptureState::Idle => {
-                let capture_enabled = self.hotkey_verification_session.is_none();
-                if ui
-                    .add_enabled(
-                        capture_enabled,
-                        egui::Button::new(tr(ui, "Capture shortcut")),
-                    )
-                    .clicked()
-                {
-                    self.start_hotkey_capture();
-                }
-                ui.label(
-                    egui::RichText::new(tr(
-                        ui,
-                        "Choose the shortcut by pressing it instead of typing it.",
-                    ))
-                    .color(palette.text_muted),
-                );
-            }
-            HotkeyCaptureState::Listening { .. } => {
-                ui.label(
-                    egui::RichText::new(tr(
-                        ui,
-                        "Listening - press and release the complete shortcut",
-                    ))
-                    .strong()
-                    .color(palette.accent_blue),
-                );
-                if ui.button(tr(ui, "Cancel")).clicked() {
-                    self.hotkey_capture.cancel();
-                    self.settings_status.clear();
-                }
-            }
-            HotkeyCaptureState::Pending(chord) => {
-                ui.label(tr_text(ui, &format!("Captured: {chord}")));
-                ui.horizontal(|ui| {
-                    if ui.button(tr(ui, "Apply")).clicked() {
-                        self.apply_captured_hotkey(&chord);
-                    }
-                    if ui.button(tr(ui, "Cancel")).clicked() {
-                        self.hotkey_capture.cancel();
-                        self.settings_status.clear();
-                    }
-                });
-            }
-        });
-        ui.end_row();
-    }
-
-    pub(in crate::ui) fn start_hotkey_capture(&mut self) {
-        if self.runtime_state != RuntimeState::Stopped {
-            self.settings_status = "Stop the runtime before capturing a shortcut.".to_owned();
-            return;
-        }
-        if self.hotkey_verification_session.is_some() {
-            self.settings_status =
-                "Stop the guided shortcut test before capturing a new shortcut.".to_owned();
-            return;
-        }
-        self.hotkey_capture.start();
-        self.settings_status = "Press and release the complete shortcut.".to_owned();
-    }
-
-    pub(in crate::ui) fn apply_captured_hotkey(&mut self, chord: &str) {
-        if validate_hotkey(chord).is_valid() {
-            self.settings.key = chord.to_owned();
-            self.hotkey_capture.apply_pending();
-            self.settings_status = format!("Shortcut set to {chord}. Save settings to persist it.");
-        } else {
-            self.settings_status =
-                "The captured shortcut is not supported by this build.".to_owned();
-            self.hotkey_capture.cancel();
-        }
     }
 
     /// The Microphone picker: a combo over "(System default)" + the refreshed

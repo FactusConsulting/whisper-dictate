@@ -72,7 +72,14 @@ const SIMPLE_ALLOW_LIST: &[&str] = &[
 /// style) is a normal thing to want without leaving Simple, and the tab has
 /// exactly two essential rows to fall back to. Every other row on it stays
 /// Advanced-only via its `ui_simple` flag.
-const SIMPLE_TABS: &[Tab] = &[Tab::Log, Tab::Speech, Tab::Output, Tab::Post, Tab::System];
+const SIMPLE_TABS: &[Tab] = &[
+    Tab::Log,
+    Tab::Speech,
+    Tab::Shortcuts,
+    Tab::Output,
+    Tab::Post,
+    Tab::System,
+];
 
 /// Height of one Simple/Advanced selector button.
 const MODE_BUTTON_HEIGHT: f32 = 28.0;

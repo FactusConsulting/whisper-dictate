@@ -86,7 +86,7 @@ impl WhisperDictateApp {
 
     pub(in crate::ui) fn cancel_hotkey_verification_if_controls_hidden(&mut self) {
         if self.hotkey_verification_session.is_some()
-            && (self.selected_tab != Tab::Speech || self.compact_mode)
+            && (self.selected_tab != Tab::Shortcuts || self.compact_mode)
         {
             self.cancel_hotkey_verification("guided-test controls hidden");
             self.settings_status =
@@ -181,7 +181,7 @@ impl WhisperDictateApp {
     }
 
     pub(super) fn poll_hotkey_capture(&mut self, ctx: &egui::Context) {
-        if self.selected_tab != Tab::Speech {
+        if self.selected_tab != Tab::Shortcuts {
             self.cancel_hotkey_capture_if_hidden();
             return;
         }
@@ -225,17 +225,17 @@ impl WhisperDictateApp {
             };
             if let Some(chord) = self.hotkey_capture.observe(token, pressed) {
                 self.settings_status =
-                    format!("Captured {chord}. Confirm it in Speech > Shortcuts before saving.");
+                    format!("Captured {chord}. Confirm it on the Shortcuts page before saving.");
                 break;
             }
         }
     }
 
     pub(in crate::ui) fn cancel_hotkey_capture_if_hidden(&mut self) {
-        if self.selected_tab != Tab::Speech && self.hotkey_capture.is_listening() {
+        if self.selected_tab != Tab::Shortcuts && self.hotkey_capture.is_listening() {
             self.hotkey_capture.cancel();
             self.settings_status =
-                "Shortcut capture cancelled because the Speech tab is no longer active.".to_owned();
+                "Shortcut capture cancelled because you left the Shortcuts page.".to_owned();
         }
     }
 

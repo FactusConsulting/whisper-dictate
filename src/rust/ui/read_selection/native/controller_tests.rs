@@ -33,7 +33,7 @@ fn reading(app: &mut WhisperDictateApp) -> (Sender<Progress>, Arc<AtomicBool>) {
         updates,
         deadline: Instant::now() + Duration::from_secs(3),
     });
-    app.read_selection.status = Some("Reading selection. Press the shortcut again to stop.");
+    app.read_selection.status = Some(READING);
     (tx, stop)
 }
 
@@ -56,7 +56,7 @@ fn local_only_cancels_an_active_request_before_key_or_selection_access() {
     app.poll_read_selection(&egui::Context::default());
     assert!(stop.load(Ordering::Acquire));
     assert_eq!(stopping.try_recv(), Err(TryRecvError::Disconnected));
-    assert_eq!(app.read_selection.status(), Some(LOCAL_ONLY));
+    assert_eq!(app.read_selection.status, Some(LOCAL_ONLY));
 }
 
 #[test]
@@ -86,9 +86,9 @@ fn stop_wins_over_queued_completion_and_consumes_repeat() {
     let ctx = egui::Context::default();
     app.poll_read_selection(&ctx);
     assert!(stop.load(Ordering::Acquire));
-    assert_eq!(app.read_selection.status(), Some(STOPPED));
+    assert_eq!(app.read_selection.status, Some(STOPPED));
     app.poll_read_selection(&ctx);
-    assert_eq!(app.read_selection.status(), Some(STOPPED));
+    assert_eq!(app.read_selection.status, Some(STOPPED));
     assert!(app.read_selection.native.job.is_none());
 }
 
@@ -106,7 +106,7 @@ fn capture_or_disabling_shortcut_releases_binding_and_clears_reading_status() {
         app.poll_read_selection(&egui::Context::default());
         assert!(stop.load(Ordering::Acquire));
         assert_eq!(stopping.try_recv(), Err(TryRecvError::Disconnected));
-        assert_eq!(app.read_selection.status(), None);
+        assert_eq!(app.read_selection.status, None);
     }
 }
 
@@ -121,7 +121,7 @@ fn rejected_rebind_drops_old_shortcut_and_pending_press() {
     app.poll_read_selection(&egui::Context::default());
     assert!(stop.load(Ordering::Acquire));
     assert_eq!(stopping.try_recv(), Err(TryRecvError::Disconnected));
-    assert_eq!(app.read_selection.status(), Some(UNAVAILABLE));
+    assert_eq!(app.read_selection.status, Some(UNAVAILABLE));
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn running_sided_ptt_still_owns_the_chord_until_restart() {
     tx.send(Ok(press())).unwrap();
     app.poll_read_selection(&egui::Context::default());
     assert_eq!(
-        app.read_selection.status(),
+        app.read_selection.status,
         Some("Restart dictation before using this read-aloud shortcut.")
     );
     assert!(app.read_selection.native.job.is_none());
@@ -155,7 +155,7 @@ fn listener_failure_stops_playback_and_preserves_the_reason() {
         assert!(stop.load(Ordering::Acquire));
         assert_eq!(stopping.try_recv(), Err(TryRecvError::Disconnected));
         assert_eq!(
-            app.read_selection.status(),
+            app.read_selection.status,
             Some(failure.unwrap_or(UNAVAILABLE))
         );
     }
@@ -203,7 +203,7 @@ fn delayed_press_expires_in_worker_and_reports_failure_to_ui() {
         );
     }
     app.poll_read_selection(&ctx);
-    assert_eq!(app.read_selection.status(), Some(STALE));
+    assert_eq!(app.read_selection.status, Some(STALE));
     assert!(app.read_selection.native.job.is_none());
 }
 
@@ -221,7 +221,7 @@ fn speaking_extends_selection_deadline_and_completion_clears_status() {
     progress.send(Progress::Done(Ok(()))).unwrap();
     drop(progress);
     app.poll_read_selection(&ctx);
-    assert_eq!(app.read_selection.status(), None);
+    assert_eq!(app.read_selection.status, None);
     assert!(app.read_selection.native.job.is_none());
 }
 
@@ -235,7 +235,7 @@ fn selection_timeout_and_lost_worker_have_distinct_errors_and_cancel_the_job() {
     app.read_selection.native.job.as_mut().unwrap().deadline = Instant::now();
     app.poll_read_selection(&ctx);
     assert_eq!(
-        app.read_selection.status(),
+        app.read_selection.status,
         Some("Reading the selection timed out.")
     );
     assert!(timed_out.load(Ordering::Acquire));
@@ -243,6 +243,6 @@ fn selection_timeout_and_lost_worker_have_distinct_errors_and_cancel_the_job() {
     let (progress, disconnected) = reading(&mut app);
     drop(progress);
     app.poll_read_selection(&ctx);
-    assert_eq!(app.read_selection.status(), Some(WORKER_ERROR));
+    assert_eq!(app.read_selection.status, Some(WORKER_ERROR));
     assert!(disconnected.load(Ordering::Acquire));
 }

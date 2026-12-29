@@ -54,8 +54,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Shortcut failed in at least one focus context. Use `pause` or test another chord.", "Genvejen virkede ikke i begge vinduer. Brug `pause`, eller test en anden genvej."),
     ("Capture cancelled because the window lost focus.", "Optagelsen af genvejen blev annulleret, fordi vinduet ikke længere var aktivt."),
     ("Capture cancelled: that key is not supported by the native listener.", "Optagelsen af genvejen blev annulleret: tasten understøttes ikke."),
-    ("Captured {chord}. Confirm it in Speech > Shortcuts before saving.", "Optaget: {chord}. Bekræft den under Tale > Genveje, før du gemmer."),
-    ("Shortcut capture cancelled because the Speech tab is no longer active.", "Optagelsen af genvejen blev annulleret, fordi du forlod siden Tale."),
     ("runtime exited with code {code}", "dikteringsmotoren stoppede med kode {code}"),
     ("No transcript is available yet.", "Der er ingen tekst endnu."),
     ("Cannot start the runtime while a benchmark is running.", "Diktering kan ikke startes, mens en benchmark kører."),
@@ -154,4 +152,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("[ERROR] Cloud API check failed: {error}", "[ERROR] Test af talegenkendelse mislykkedes: {error}"),
     ("[ERROR] Post API check failed: {error}", "[ERROR] Test af omskrivning mislykkedes: {error}"),
     ("native microphone listing is unavailable in this reduced build; rebuild with --features audio-capture", "mikrofoner kan ikke vises i denne udgave af appen; den er bygget uden audio-capture"),
+    ("Captured {chord}. Confirm it on the Shortcuts page before saving.", "Optaget: {chord}. Bekræft den på siden Genveje, før du gemmer."),
+    ("Shortcut capture cancelled because you left the Shortcuts page.", "Optagelsen af genvejen blev annulleret, fordi du forlod siden Genveje."),
 ];

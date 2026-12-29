@@ -141,9 +141,9 @@ impl WhisperDictateApp {
                 tr(
                     ui,
                     if self.settings.toggle_mode {
-                        "Press to start, press again to stop. Change it in Speech → Shortcuts."
+                        "Press to start, press again to stop. Change it under Shortcuts."
                     } else {
-                        "Hold to dictate. Change it in Speech → Shortcuts."
+                        "Hold to dictate. Change it under Shortcuts."
                     }
                 )
             ));

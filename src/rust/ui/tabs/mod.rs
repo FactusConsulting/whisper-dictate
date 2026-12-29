@@ -40,6 +40,10 @@ mod shell;
 mod shell_indicator;
 #[cfg(test)]
 mod shell_sidebar_tests;
+mod shortcuts;
+#[cfg(test)]
+#[path = "shortcuts_tests.rs"]
+mod shortcuts_tests;
 mod speech;
 mod speech_advanced;
 #[cfg(test)]
@@ -146,6 +150,8 @@ fn scope_group(
             SCOPE_GROUP_INNER_MARGIN_V,
         ))
         .show(ui, |ui| {
+            // All boxes on a page are equally wide.
+            ui.set_min_width(ui.available_width());
             section_label(ui, heading, palette);
             ui.add_space(6.0);
             settings_grid(grid_id).show(ui, add_contents);
