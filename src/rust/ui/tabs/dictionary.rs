@@ -2,15 +2,15 @@ use super::*;
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn dictionary_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Dictionary");
+        ui.heading(tr(ui, "Dictionary"));
         ui.horizontal(|ui| {
-            if ui.button("Ensure file").clicked() {
+            if ui.button(tr(ui, "Ensure file")).clicked() {
                 self.ensure_dictionary();
             }
-            if ui.button("Open").clicked() {
+            if ui.button(tr(ui, "Open")).clicked() {
                 self.open_dictionary();
             }
-            if ui.button("Preview").clicked() {
+            if ui.button(tr(ui, "Preview")).clicked() {
                 self.preview_dictionary();
             }
         });
@@ -58,7 +58,7 @@ impl WhisperDictateApp {
             });
         self.initial_prompt_field(ui);
         if !self.dictionary_preview.is_empty() {
-            ui.label("Prompt preview");
+            ui.label(tr(ui, "Prompt preview"));
             ui.add(
                 egui::TextEdit::multiline(&mut self.dictionary_preview)
                     .font(egui::TextStyle::Monospace)

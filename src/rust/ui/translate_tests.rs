@@ -28,6 +28,10 @@ const NEUTRAL: &[&str] = &[
     "marin",
     "pause",
     "whisper",
+    "groq",
+    "off",
+    "ollama",
+    "openai",
     // egui's own warning in debug builds.
     "Unaligned",
 ];
@@ -35,7 +39,13 @@ const NEUTRAL: &[&str] = &[
 type State = Box<dyn Fn(&mut WhisperDictateApp)>;
 
 /// Pages whose text is translated.
-const TRANSLATED_TABS: &[Tab] = &[Tab::Speech];
+const TRANSLATED_TABS: &[Tab] = &[
+    Tab::Speech,
+    Tab::Quality,
+    Tab::Dictionary,
+    Tab::Output,
+    Tab::Post,
+];
 
 fn app(language: &str, adjust: &dyn Fn(&mut WhisperDictateApp)) -> WhisperDictateApp {
     let mut app = test_app(AppSettings {
@@ -45,55 +55,71 @@ fn app(language: &str, adjust: &dyn Fn(&mut WhisperDictateApp)) -> WhisperDictat
     app.audio_devices_loaded = true;
     app.settings.update_check = false;
     app.tray.disable();
+    app.gpu_total_mb = Some(8192);
     adjust(&mut app);
     app
 }
 
-/// Page states that together show every setting.
-fn states() -> Vec<State> {
-    let cloud = |provider: &'static str, model: &'static str| {
-        move |app: &mut WhisperDictateApp| {
-            app.gpu_total_mb = Some(8192);
-            app.settings.stt_backend = "openai".to_owned();
-            app.settings.stt_provider = provider.to_owned();
-            app.settings.stt_model = model.to_owned();
-        }
-    };
-    let mut states: Vec<State> = vec![
-        Box::new(|app| app.gpu_total_mb = Some(8192)),
-        Box::new(|app| app.gpu_total_mb = None),
-        Box::new(|app| {
-            app.gpu_total_mb = Some(8192);
-            app.settings.device = "cpu".to_owned();
-            app.settings.read_selection_hotkey = "ctrl+alt+r".to_owned();
-            app.settings.local_only = true;
-            app.saved_settings.local_only = true;
-        }),
-        Box::new(cloud("openai", crate::cloud_api::OPENAI_LIVE_MODEL)),
-        Box::new(cloud("groq", "whisper-large-v3-turbo")),
-        Box::new(cloud("custom", "my-model")),
-        Box::new(cloud("custom", crate::cloud_api::HVISKE_V6)),
-        Box::new(move |app| {
-            cloud("openai", "whisper-1")(app);
-            app.settings.local_only = true;
-            app.saved_settings.local_only = true;
-        }),
-    ];
-    let simple: Vec<State> = states
-        .drain(..)
-        .flat_map(|state| {
-            let state = std::rc::Rc::new(state);
-            let again = state.clone();
-            [
-                Box::new(move |app: &mut WhisperDictateApp| state(app)) as State,
-                Box::new(move |app: &mut WhisperDictateApp| {
-                    again(app);
-                    app.settings.ui_settings_mode = "simple".to_owned();
-                }),
-            ]
-        })
-        .collect();
-    simple
+fn cloud(provider: &'static str, model: &'static str) -> State {
+    Box::new(move |app| {
+        app.settings.stt_backend = "openai".to_owned();
+        app.settings.stt_provider = provider.to_owned();
+        app.settings.stt_model = model.to_owned();
+    })
+}
+
+fn local_only(app: &mut WhisperDictateApp) {
+    app.settings.local_only = true;
+    app.saved_settings.local_only = true;
+}
+
+fn post(processor: &'static str) -> State {
+    Box::new(move |app| {
+        app.settings.post_mode = "email".to_owned();
+        app.settings.post_processor = processor.to_owned();
+        app.normalize_postprocessor_settings();
+        app.settings.post_redact = true;
+    })
+}
+
+/// States of a page that together show every setting on it.
+fn states(tab: Tab) -> Vec<State> {
+    let mut states: Vec<State> = vec![Box::new(|_| {})];
+    states.extend::<Vec<State>>(match tab {
+        Tab::Speech => vec![
+            Box::new(|app| app.gpu_total_mb = None),
+            Box::new(|app| {
+                local_only(app);
+                app.settings.device = "cpu".to_owned();
+                app.settings.read_selection_hotkey = "ctrl+alt+r".to_owned();
+            }),
+            Box::new(|app| {
+                local_only(app);
+                cloud("openai", "whisper-1")(app);
+            }),
+            cloud("openai", crate::cloud_api::OPENAI_LIVE_MODEL),
+            cloud("groq", "whisper-large-v3-turbo"),
+            cloud("custom", "my-model"),
+            cloud("custom", crate::cloud_api::HVISKE_V6),
+        ],
+        Tab::Quality => vec![
+            cloud("openai", crate::cloud_api::OPENAI_LIVE_MODEL),
+            Box::new(|app| app.settings.audio_ducking = true),
+        ],
+        Tab::Dictionary => vec![Box::new(|app| app.dictionary_preview = "vtest".to_owned())],
+        Tab::Output => vec![Box::new(|app| {
+            app.settings.command_hook = "vtest".to_owned();
+            app.history_preview = "vtest".to_owned();
+        })],
+        Tab::Post => vec![
+            Box::new(|app| app.settings.post_mode = "clean".to_owned()),
+            post("ollama"),
+            post("openai"),
+            post("groq"),
+        ],
+        _ => vec![],
+    });
+    states
 }
 
 #[test]
@@ -106,11 +132,16 @@ fn danish_pages_have_no_english_text_left() {
     let _local_only = EnvVarGuard::remove("VOICEPI_LOCAL_ONLY");
     MISSING.with_borrow_mut(BTreeSet::clear);
     let mut same = BTreeSet::new();
-    for state in states() {
-        for tab in TRANSLATED_TABS {
-            let english = rendered_texts_for_tab(&mut app("en", &state), *tab);
-            let danish = rendered_texts_for_tab(&mut app("da", &state), *tab);
-            same.extend(english.intersection(&danish).cloned());
+    for tab in TRANSLATED_TABS {
+        for state in states(*tab) {
+            for mode in ["advanced", "simple"] {
+                let render = |language| {
+                    let mut app = app(language, &state);
+                    app.settings.ui_settings_mode = mode.to_owned();
+                    rendered_texts_for_tab(&mut app, *tab)
+                };
+                same.extend(render("en").intersection(&render("da")).cloned());
+            }
         }
     }
     same.extend(MISSING.take());
@@ -186,4 +217,17 @@ fn templates_keep_the_values() {
     );
     assert_eq!(match_template("Captured: {chord}", "Other: x"), None);
     assert_eq!(match_template("{a} is on.", "it is off."), None);
+}
+
+#[test]
+fn values_that_are_known_texts_are_translated_too() {
+    assert_eq!(
+        translate_template(
+            "Usable, but input is quiet, speech/noise contrast is marginal. \
+             The levels are set. Save settings to keep them."
+        )
+        .unwrap(),
+        "Kan bruges, men lyden er svag, der er en del baggrundsstøj. \
+         Niveauerne er sat. Gem indstillingerne for at beholde dem."
+    );
 }

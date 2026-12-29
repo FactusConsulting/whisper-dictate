@@ -30,10 +30,10 @@ impl WhisperDictateApp {
             if ui
                 .add_enabled(
                     self.background_task.is_none(),
-                    egui::Button::new("Calibrate microphone"),
+                    egui::Button::new(tr(ui, "Calibrate microphone")),
                 )
                 .on_hover_text(
-                    "Records 5 seconds from the selected microphone and sets the levels below. The recording is not saved or sent anywhere.",
+                    tr(ui, "Records 5 seconds from the selected microphone and sets the levels below. The recording is not saved or sent anywhere."),
                 )
                 .clicked()
             {
@@ -41,14 +41,14 @@ impl WhisperDictateApp {
             }
             if running {
                 ui.add(egui::Spinner::new().size(14.0));
-                ui.label("Speak normally for 5 seconds...");
+                ui.label(tr(ui, "Speak normally for 5 seconds..."));
             } else if let Some(result) = &self.mic_calibration {
                 let color = if result.ok {
                     palette.ok_text
                 } else {
                     palette.warn_text
                 };
-                ui.colored_label(color, &result.message);
+                ui.colored_label(color, tr_text(ui, &result.message));
             }
         });
         ui.add_space(6.0);
@@ -137,15 +137,12 @@ impl WhisperDictateApp {
         self.settings.min_input_dbfs = min_input;
         self.settings.min_snr_db = defaults.min_snr_db;
         self.settings.target_dbfs = defaults.target_dbfs;
-        let note = if warnings.is_empty() {
-            "Your microphone works well.".to_owned()
+        let message = if warnings.is_empty() {
+            "Your microphone works well. The levels are set. Save settings to keep them.".to_owned()
         } else {
-            format!("Usable, but {warnings}.")
+            format!("Usable, but {warnings}. The levels are set. Save settings to keep them.")
         };
-        MicCalibration {
-            ok: true,
-            message: format!("{note} The levels are set. Save settings to keep them."),
-        }
+        MicCalibration { ok: true, message }
     }
 }
 

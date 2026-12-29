@@ -10,9 +10,11 @@ use super::*;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+mod quality;
 mod speech;
+mod text_output;
 
-const TABLES: &[&[(&str, &str)]] = &[speech::TEXTS];
+const TABLES: &[&[(&str, &str)]] = &[speech::TEXTS, quality::TEXTS, text_output::TEXTS];
 
 static EXACT: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     let texts = TABLES.iter().copied().flatten().copied();
@@ -83,10 +85,19 @@ fn translate_template(text: &str) -> Option<String> {
             values
                 .into_iter()
                 .fold((*danish).to_owned(), |out, (name, value)| {
-                    out.replace(&format!("{{{name}}}"), value)
+                    out.replace(&format!("{{{name}}}"), &translate_value(value))
                 }),
         )
     })
+}
+
+/// A value may itself be one or more known texts, such as a list of warnings.
+fn translate_value(value: &str) -> String {
+    let parts: Option<Vec<&str>> = value
+        .split(", ")
+        .map(|part| EXACT.get(part).copied())
+        .collect();
+    parts.map_or_else(|| value.to_owned(), |parts| parts.join(", "))
 }
 
 /// The values of the `{name}` parts of `template` in `text`, if it matches.

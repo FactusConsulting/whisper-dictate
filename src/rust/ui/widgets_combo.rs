@@ -332,6 +332,11 @@ pub(in crate::ui) fn combo_model_vram(
 /// The translated label of the selected choice. A value outside `options` is
 /// the user's own and stays as it is.
 fn option_text(ui: &egui::Ui, value: &str, options: &[(&str, &str)]) -> String {
+    // Lets the translation test see the choices of closed dropdowns.
+    #[cfg(test)]
+    options.iter().for_each(|(_, label)| {
+        tr(ui, label);
+    });
     let label = selected_option_label(value, options);
     if value.is_empty() || labeled_options_contain(options, value) {
         tr(ui, &label).to_owned()

@@ -3,7 +3,7 @@ use super::*;
 impl WhisperDictateApp {
     pub(in crate::ui) fn quality_tab(&mut self, ui: &mut egui::Ui) {
         let palette = ui_palette(&self.settings.ui_theme);
-        ui.heading("Quality");
+        ui.heading(tr(ui, "Quality"));
         ui.add_space(6.0);
         let language = self.settings.ui_language.clone();
 

@@ -7,7 +7,7 @@ impl WhisperDictateApp {
     /// The provider is never picked automatically, because a cloud provider
     /// receives the dictated text.
     pub(in crate::ui) fn post_processing_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Post-processing");
+        ui.heading(tr(ui, "Post-processing"));
         let mode = SettingsMode::from_raw(&self.settings.ui_settings_mode);
         let previous_post_provider = PostProvider::from_settings(&self.settings);
         let language = self.settings.ui_language.clone();
@@ -38,7 +38,7 @@ impl WhisperDictateApp {
                     ui.label("");
                     ui.colored_label(
                         ui.visuals().warn_fg_color,
-                        "Choose a provider. Until then your text is inserted unchanged.",
+                        tr(ui, "Choose a provider. Until then your text is inserted unchanged."),
                     );
                     ui.end_row();
                     return;
@@ -198,15 +198,15 @@ impl WhisperDictateApp {
         ui.label("");
         ui.horizontal(|ui| {
             if ui
-                .button("Save post API key")
-                .on_hover_text("Stores only the post-processing API key in the OS credential store.")
+                .button(tr(ui, "Save post API key"))
+                .on_hover_text(tr(ui, "Stores only the post-processing API key in the OS credential store."))
                 .clicked()
             {
                 self.save_post_api_key_now();
             }
             if ui
-                .button("Test post API")
-                .on_hover_text("Sends a tiny chat-completions request to the selected post-processing provider and model.")
+                .button(tr(ui, "Test post API"))
+                .on_hover_text(tr(ui, "Sends a tiny chat-completions request to the selected post-processing provider and model."))
                 .clicked()
             {
                 self.run_post_api_check();
@@ -214,8 +214,8 @@ impl WhisperDictateApp {
             self.test_post_api_indicator(ui);
             if provider == PostProvider::Groq
                 && ui
-                    .link("Open Groq API keys")
-                    .on_hover_text("Open the Groq API key page.")
+                    .link(tr(ui, "Open Groq API keys"))
+                    .on_hover_text(tr(ui, "Open the Groq API key page."))
                     .clicked()
             {
                 self.open_groq_keys_page(provider);
@@ -228,8 +228,8 @@ impl WhisperDictateApp {
         } else {
             "Saved post-processing key loaded. Edit and save to replace it, or clear the field and save to remove it."
         };
-        ui.label(key_help).on_hover_text(
-            "Post-processing API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log.",
+        ui.label(tr(ui, key_help)).on_hover_text(
+            tr(ui, "Post-processing API keys are stored in the platform credential store when possible. If that fails, the app reports the fallback location in the runtime log."),
         );
         ui.end_row();
     }
