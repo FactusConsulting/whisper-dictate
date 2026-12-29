@@ -2,27 +2,29 @@ use super::*;
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn profiles_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Profiles");
+        ui.heading(tr(ui, "Profiles"));
         let palette = ui_palette(&self.settings.ui_theme);
         ui.label(
-            egui::RichText::new(
+            egui::RichText::new(tr(
+                ui,
                 "Profiles override settings per target app. When the focused window's \
                  title or process matches a profile, that profile's settings apply just \
                  for that window — e.g. English + paste mode in your code editor, or a \
                  different language in Slack — and revert when you switch away.",
-            )
+            ))
             .color(palette.text_muted),
         );
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new(
+            egui::RichText::new(tr(
+                ui,
                 "Format: a JSON array of objects, each with \"name\", a \"match\" on \
                  \"title\"/\"process\" (a string or list; case-insensitive substring), and \
                  \"settings\" (config keys to override). The first matching profile wins; \
                  the active one is logged as \"[profile] active: …\". The starter entry \
                  below is inert until you edit its match. Full reference: \
                  docs/CONFIGURATION.md → Target profiles.",
-            )
+            ))
             .color(palette.text_muted)
             .text_style(egui::TextStyle::Small),
         );
@@ -52,17 +54,18 @@ impl WhisperDictateApp {
         ui.separator();
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Pick target window")
+            egui::RichText::new(tr(ui, "Pick target window"))
                 .strong()
                 .color(palette.text_muted)
                 .text_style(egui::TextStyle::Small),
         );
         ui.add_space(2.0);
         ui.label(
-            egui::RichText::new(
+            egui::RichText::new(tr(
+                ui,
                 "List open windows and insert a profile entry for the one you want to target. \
                  Windows only — window enumeration is not available on Linux or macOS.",
-            )
+            ))
             .color(palette.text_muted)
             .text_style(egui::TextStyle::Small),
         );
@@ -71,12 +74,13 @@ impl WhisperDictateApp {
         if ui
             .add_enabled(
                 self.background_task.is_none(),
-                egui::Button::new("List open windows"),
+                egui::Button::new(tr(ui, "List open windows")),
             )
-            .on_hover_text(
+            .on_hover_text(tr(
+                ui,
                 "Enumerate visible top-level windows locally. \
                  Windows only; exits with an error on other platforms.",
-            )
+            ))
             .clicked()
         {
             self.run_list_windows();
@@ -92,9 +96,12 @@ impl WhisperDictateApp {
         let visible = total.min(12);
         if total > visible {
             ui.label(
-                egui::RichText::new(format!("Showing first {visible} of {total} windows."))
-                    .color(palette.text_muted)
-                    .text_style(egui::TextStyle::Small),
+                egui::RichText::new(tr_text(
+                    ui,
+                    &format!("Showing first {visible} of {total} windows."),
+                ))
+                .color(palette.text_muted)
+                .text_style(egui::TextStyle::Small),
             );
         }
 
@@ -122,11 +129,12 @@ impl WhisperDictateApp {
                         };
                         ui.label(egui::RichText::new(row_label).text_style(egui::TextStyle::Small));
                         if ui
-                            .small_button("Insert")
-                            .on_hover_text(
+                            .small_button(tr(ui, "Insert"))
+                            .on_hover_text(tr(
+                                ui,
                                 "Append a new profile object matching this window to the \
                                  Profiles JSON above. The current JSON must be a valid array.",
-                            )
+                            ))
                             .clicked()
                         {
                             match insert_window_profile(profiles_json, title, process) {

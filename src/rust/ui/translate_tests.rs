@@ -9,8 +9,33 @@ fn is_language_neutral(text: &str) -> bool {
         || EXACT.get(text) == Some(&text)
         || text.split_whitespace().count() == 1 && text.contains(['-', '/', '+', '.'])
         || !text.chars().any(|c| c.is_ascii_lowercase())
+        || is_keyed_danish_text(text)
+        // The first item of the benchmark corpus.
+        || text.ends_with("Okay, lad os prøve at køre testen igen.")
+        // The starter profile.
+        || text.starts_with("[  {")
         // Sidebar and status texts from `text.rs`, painted with an icon.
         || text.starts_with(|c: char| ('\u{e000}'..='\u{f8ff}').contains(&c))
+}
+
+/// Already Danish: one of the keyed strings.
+fn is_keyed_danish_text(text: &str) -> bool {
+    static KEYED: LazyLock<String> = LazyLock::new(|| {
+        let source = include_str!("text.rs");
+        let danish = &source[source.find("fn label_danish").unwrap()..];
+        join_literals(&[danish, include_str!("corpus_record.rs")].concat())
+    });
+    KEYED.contains(&format!("\"{text}\""))
+}
+
+/// Rust source with string literals that span lines put on one line, and
+/// escaped quotes shown as plain ones.
+fn join_literals(code: &str) -> String {
+    let code = code.replace("\r\n", "\n");
+    let mut lines = code.split("\\\n");
+    let mut joined = lines.next().unwrap().to_owned();
+    lines.for_each(|line| joined.push_str(line.trim_start()));
+    joined.replace("\\\"", "\"")
 }
 
 /// Product names, config values and headings that are the same in Danish.
@@ -32,6 +57,7 @@ const NEUTRAL: &[&str] = &[
     "off",
     "ollama",
     "openai",
+    "vtest — vtest",
     // egui's own warning in debug builds.
     "Unaligned",
 ];
@@ -45,6 +71,8 @@ const TRANSLATED_TABS: &[Tab] = &[
     Tab::Dictionary,
     Tab::Output,
     Tab::Post,
+    Tab::Profiles,
+    Tab::System,
 ];
 
 fn app(language: &str, adjust: &dyn Fn(&mut WhisperDictateApp)) -> WhisperDictateApp {
@@ -117,7 +145,16 @@ fn states(tab: Tab) -> Vec<State> {
             post("openai"),
             post("groq"),
         ],
-        _ => vec![],
+        Tab::Profiles => vec![Box::new(|app| {
+            app.window_options = vec![("vtest".to_owned(), "vtest".to_owned()); 13];
+        })],
+        Tab::System => vec![Box::new(|app| {
+            app.settings.feedback_sounds = true;
+            app.settings.inject_json = true;
+            app.settings.update_check = true;
+            app.metrics_preview = "vtest".to_owned();
+        })],
+        Tab::Log => vec![],
     });
     states
 }
@@ -185,12 +222,7 @@ fn every_translation_belongs_to_a_text_in_the_code() {
     }
     let mut code = String::new();
     read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")), &mut code);
-    // Join string literals that continue on the next line.
-    let code = code.replace("\r\n", "\n");
-    let mut lines = code.split("\\\n");
-    let mut joined = lines.next().unwrap().to_owned();
-    lines.for_each(|line| joined.push_str(line.trim_start()));
-    let joined = joined.replace("\\\"", "\"");
+    let joined = join_literals(&code);
     let unknown: Vec<_> = TABLES
         .iter()
         .copied()

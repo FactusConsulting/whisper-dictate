@@ -22,7 +22,7 @@ impl WhisperDictateApp {
             // the panel (#895).
             ui.add(
                 egui::Label::new(
-                    egui::RichText::new("whisper-dictate")
+                    egui::RichText::new(tr(ui, "whisper-dictate"))
                         .size(18.0)
                         .strong()
                         .color(palette.accent_blue),
@@ -54,7 +54,7 @@ impl WhisperDictateApp {
         // preventing overlap when the window is short.
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             let version_url = release_url_for_version(&self.app_version);
-            let version_hover = release_hover_for_version(&self.app_version);
+            let version_hover = tr_text(ui, &release_hover_for_version(&self.app_version));
             let version = ui
                 .add(
                     egui::Label::new(
@@ -104,7 +104,10 @@ impl WhisperDictateApp {
             }
             if ui
                 .add_enabled(is_dirty, save_button)
-                .on_hover_text("Save changed settings and any edited cloud API key.")
+                .on_hover_text(tr(
+                    ui,
+                    "Save changed settings and any edited cloud API key.",
+                ))
                 .clicked()
             {
                 self.save_settings();
@@ -135,11 +138,14 @@ impl WhisperDictateApp {
                     self.settings.toggle_mode,
                     &self.settings.ui_language,
                 ),
-                if self.settings.toggle_mode {
-                    "Press to start, press again to stop. Change it in Speech → Hotkey."
-                } else {
-                    "Hold to dictate. Change it in Speech → Hotkey."
-                }
+                tr(
+                    ui,
+                    if self.settings.toggle_mode {
+                        "Press to start, press again to stop. Change it in Speech → Shortcuts."
+                    } else {
+                        "Hold to dictate. Change it in Speech → Shortcuts."
+                    }
+                )
             ));
 
             // The tab list occupies the space remaining above the bottom block.
@@ -451,7 +457,7 @@ impl WhisperDictateApp {
                 )
                 .min_size(egui::vec2(34.0, 34.0)),
             )
-            .on_hover_text("Compact mode — small always-on-top strip")
+            .on_hover_text(tr(ui, "Compact mode — small always-on-top strip"))
             .clicked()
         {
             self.set_compact_mode(ui.ctx(), true);
