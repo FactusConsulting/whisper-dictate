@@ -1,4 +1,4 @@
-use super::{egui, text_enabled, CloudProvider, WhisperDictateApp};
+use super::{egui, text_enabled, tr, tr_text, CloudProvider, WhisperDictateApp};
 use crate::cloud_api::hviske_local::LocalModel;
 
 const MODELS: [LocalModel; 2] = [LocalModel::V53, LocalModel::V6];
@@ -48,12 +48,15 @@ impl WhisperDictateApp {
 
     pub(super) fn custom_model_field(&mut self, ui: &mut egui::Ui, enabled: bool, before: &str) {
         if let Some(model) = self.local_hviske_model() {
-            ui.label("Speech model");
-            ui.label(Selection { model, local: true }.label());
+            ui.label(tr(ui, "Speech model"));
+            ui.label(tr(ui, Selection { model, local: true }.label()));
             ui.end_row();
             ui.label("");
             if ui
-                .add_enabled(enabled, egui::Button::new("Use a different custom model"))
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(tr(ui, "Use a different custom model")),
+                )
                 .clicked()
             {
                 self.settings.stt_model.clear();
@@ -106,18 +109,21 @@ impl WhisperDictateApp {
             || (!local_only && crate::cloud_api::is_hviske_model(&self.settings.stt_model))
         {
             ui.label("");
-            ui.hyperlink_to("Hviske weights: CC BY-NC 4.0 (noncommercial)", LICENSE_URL);
+            ui.hyperlink_to(
+                tr(ui, "Hviske weights: CC BY-NC 4.0 (noncommercial)"),
+                LICENSE_URL,
+            );
             ui.end_row();
         }
         if let Some(model) = local_model {
-            ui.label("Local GPU service");
+            ui.label(tr(ui, "Local GPU service"));
             if !self.local_hviske_fits(model) && self.gpu_probe.is_none() {
-                ui.label(format!(
+                ui.label(tr_text(ui, &format!(
                     "Unavailable: requires an NVIDIA GPU with native BF16 and at least {} MiB VRAM.",
                     model.required_mib()
-                ));
+                )));
             } else {
-                ui.hyperlink_to("Setup and start instructions", SETUP_URL);
+                ui.hyperlink_to(tr(ui, "Setup and start instructions"), SETUP_URL);
             }
             ui.end_row();
         }
@@ -131,21 +137,21 @@ impl WhisperDictateApp {
         }
         let dialog = egui::Modal::new(dialog_id).show(ui.ctx(), |ui| {
             ui.set_max_width(440.0);
-            ui.heading(format!("Use {}?", candidate.label()));
-            ui.label("syv.ai releases these weights for noncommercial use under CC BY-NC 4.0. For commercial use, obtain a separate license from syv.ai.");
+            ui.heading(tr_text(ui, &format!("Use {}?", candidate.label())));
+            ui.label(tr(ui, "syv.ai releases these weights for noncommercial use under CC BY-NC 4.0. For commercial use, obtain a separate license from syv.ai."));
             ui.horizontal_wrapped(|ui| {
-                ui.hyperlink_to("License", LICENSE_URL);
-                ui.hyperlink_to("Contact syv.ai", COMMERCIAL_URL);
+                ui.hyperlink_to(tr(ui, "License"), LICENSE_URL);
+                ui.hyperlink_to(tr(ui, "Contact syv.ai"), COMMERCIAL_URL);
             });
             if candidate.local {
-                ui.label("Audio stays on this PC. Start the separate CUDA service before testing or restarting dictation. Its setup downloads and runs syv.ai model code pinned to a specific revision. There is no CPU fallback.");
-                ui.hyperlink_to("Local GPU setup", SETUP_URL);
+                ui.label(tr(ui, "Audio stays on this PC. Start the separate CUDA service before testing or restarting dictation. Its setup downloads and runs syv.ai model code pinned to a specific revision. There is no CPU fallback."));
+                ui.hyperlink_to(tr(ui, "Local GPU setup"), SETUP_URL);
             } else {
-                ui.label("Whisper Dictate does not download or run this model. You need to configure an OpenAI-compatible server that serves it. Dictation sends audio to that server; only a server on this PC keeps it on this PC.");
+                ui.label(tr(ui, "Whisper Dictate does not download or run this model. You need to configure an OpenAI-compatible server that serves it. Dictation sends audio to that server; only a server on this PC keeps it on this PC."));
             }
             ui.horizontal(|ui| {
-                let confirmed = ui.button("Use model").clicked();
-                let cancelled = ui.button("Cancel").clicked();
+                let confirmed = ui.button(tr(ui, "Use model")).clicked();
+                let cancelled = ui.button(tr(ui, "Cancel")).clicked();
                 (confirmed, cancelled)
             }).inner
         });
@@ -173,11 +179,12 @@ impl WhisperDictateApp {
     }
 
     fn hviske_choices(&self, ui: &mut egui::Ui, dialog_id: egui::Id, enabled: bool, local: bool) {
-        ui.label(if local {
+        let label = if local {
             "Hviske – Danish"
         } else {
             "Hosted or external"
-        });
+        };
+        ui.label(tr(ui, label));
         ui.add_enabled_ui(enabled, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for model in MODELS {
@@ -188,7 +195,10 @@ impl WhisperDictateApp {
                     let selected = self.settings.stt_backend == "openai"
                         && self.current_cloud_provider() == CloudProvider::Custom
                         && self.settings.stt_model == candidate.id();
-                    if ui.selectable_label(selected, candidate.label()).clicked() {
+                    if ui
+                        .selectable_label(selected, tr(ui, candidate.label()))
+                        .clicked()
+                    {
                         ui.ctx()
                             .data_mut(|data| data.insert_temp(dialog_id, candidate));
                     }

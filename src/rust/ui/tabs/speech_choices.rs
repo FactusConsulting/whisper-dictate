@@ -84,15 +84,15 @@ impl WhisperDictateApp {
         let allowed = !blocked || choice.provider == CloudProvider::Custom;
         let dialog = egui::Modal::new(dialog_id).show(ui.ctx(), |ui| {
             ui.set_max_width(440.0);
-            ui.heading(format!("Use {} for dictation?", choice.provider.label()));
-            ui.label(choice.notice());
-            ui.label("Prompts and dictionary hints may also be sent. Save your choice before starting dictation.");
+            ui.heading(tr_text(ui, &format!("Use {} for dictation?", choice.provider.label())));
+            ui.label(tr(ui, choice.notice()));
+            ui.label(tr(ui, "Prompts and dictionary hints may also be sent. Save your choice before starting dictation."));
             if blocked {
-                ui.colored_label(ui.visuals().warn_fg_color, "Local-only mode blocks remote servers.");
+                ui.colored_label(ui.visuals().warn_fg_color, tr(ui, "Local-only mode blocks remote servers."));
             }
             ui.horizontal(|ui| {
-                let accept = ui.add_enabled(allowed, egui::Button::new("Use this provider")).clicked();
-                (accept, ui.button("Cancel").clicked())
+                let accept = ui.add_enabled(allowed, egui::Button::new(tr(ui, "Use this provider"))).clicked();
+                (accept, ui.button(tr(ui, "Cancel")).clicked())
             }).inner
         });
         let (accept, cancel) = dialog.inner;
@@ -120,12 +120,12 @@ impl WhisperDictateApp {
     ) -> Option<OnlineChoice> {
         let local = SttBackendMode::from_raw(&self.settings.stt_backend) == SttBackendMode::Whisper;
         if available {
-            ui.label("On this computer");
+            ui.label(tr(ui, "On this computer"));
             ui.horizontal_wrapped(|ui| {
                 if std::env::var_os(crate::ui::app::WHISPER_MODEL_PATH_ENV).is_some() {
                     if self.has_external_whisper_model_path()
                         && ui
-                            .selectable_label(local, "Whisper – custom file")
+                            .selectable_label(local, tr(ui, "Whisper – custom file"))
                             .clicked()
                     {
                         self.select_local_whisper();
@@ -147,7 +147,7 @@ impl WhisperDictateApp {
                     if ui
                         .selectable_label(
                             local && active.is_some_and(|entry| entry.name == model.name),
-                            label,
+                            tr(ui, label),
                         )
                         .clicked()
                     {
@@ -160,7 +160,7 @@ impl WhisperDictateApp {
         }
         self.hviske_model_options(ui, true, true);
         let mut pending = None;
-        ui.label("Online");
+        ui.label(tr(ui, "Online"));
         ui.horizontal_wrapped(|ui| {
             for (provider, model, label) in [
                 (CloudProvider::OpenAi, OPENAI_STT_MODEL, "OpenAI – Accurate"),
@@ -178,9 +178,9 @@ impl WhisperDictateApp {
                             && model == provider.default_model()));
                 let choice = OnlineChoice { provider, model };
                 if ui
-                    .add_enabled(!blocked, egui::Button::selectable(selected, label))
-                    .on_hover_text(choice.notice())
-                    .on_disabled_hover_text("Local-only mode blocks online dictation.")
+                    .add_enabled(!blocked, egui::Button::selectable(selected, tr(ui, label)))
+                    .on_hover_text(tr(ui, choice.notice()))
+                    .on_disabled_hover_text(tr(ui, "Local-only mode blocks online dictation."))
                     .clicked()
                     && !selected
                 {
@@ -192,8 +192,11 @@ impl WhisperDictateApp {
         let custom = self.settings.stt_backend == "openai"
             && self.current_cloud_provider() == CloudProvider::Custom
             && self.local_hviske_model().is_none();
-        ui.label("Advanced");
-        if ui.selectable_label(custom, "Custom endpoint…").clicked() {
+        ui.label(tr(ui, "Advanced"));
+        if ui
+            .selectable_label(custom, tr(ui, "Custom endpoint…"))
+            .clicked()
+        {
             if custom {
                 self.set_settings_mode(SettingsMode::Advanced);
             } else {

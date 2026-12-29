@@ -24,7 +24,7 @@ fn windows_shortcut_row(
         Err(error) => (error, palette.warn_text),
     };
     ui.label("");
-    ui.label(egui::RichText::new(message).color(color));
+    ui.label(egui::RichText::new(tr_text(ui, &message)).color(color));
     ui.end_row();
 }
 
@@ -180,8 +180,9 @@ impl WhisperDictateApp {
         }
         ui.label("");
         ui.label(
-            egui::RichText::new(local_only_blocks_cloud_note_text(
-                self.local_only_ambient_env_override(),
+            egui::RichText::new(tr(
+                ui,
+                local_only_blocks_cloud_note_text(self.local_only_ambient_env_override()),
             ))
             .color(palette.warn_text),
         );

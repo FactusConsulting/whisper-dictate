@@ -17,6 +17,7 @@ impl eframe::App for WhisperDictateApp {
         // temporary lifetime extension; pass it as `&ctx` where a `&Context` is
         // needed.
         let ctx = ui.ctx().clone();
+        set_text_language(&ctx, &self.settings.ui_language);
         self.render(ui, &ctx);
         self.open_clicked_links(&ctx, open_url);
     }

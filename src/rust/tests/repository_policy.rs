@@ -102,6 +102,10 @@ fn has_matching_test_file(path: &str, tracked: &[String]) -> bool {
                     | "src/rust/ui/backend_option_tests.rs"
             )
         }),
+        // Text tables only; the lookup tests cover all of them.
+        _ if path.starts_with("src/rust/ui/translate/") => tracked
+            .iter()
+            .any(|candidate| candidate == "src/rust/ui/translate_tests.rs"),
         _ => false,
     };
     let has_inline_tests = fs::read_to_string(repo_root().join(path))

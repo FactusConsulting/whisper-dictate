@@ -7,22 +7,22 @@ impl WhisperDictateApp {
         let blocked = self.speech_remote_blocked();
         let palette = ui_palette(&self.settings.ui_theme);
         ui.add_space(6.0);
-        egui::CollapsingHeader::new("Read selection aloud – OpenAI")
+        egui::CollapsingHeader::new(tr(ui, "Read selection aloud – OpenAI"))
             .default_open(!self.settings.read_selection_hotkey.trim().is_empty())
             .show(ui, |ui| {
-                ui.label("This paid feature sends selected text to OpenAI and plays an AI-generated voice. It is disabled in local-only mode.");
+                ui.label(tr(ui, "This paid feature sends selected text to OpenAI and plays an AI-generated voice. It is disabled in local-only mode."));
                 if blocked {
-                    ui.colored_label(palette.warn_text, "Local-only mode is active. No selected text will be sent.");
+                    ui.colored_label(palette.warn_text, tr(ui, "Local-only mode is active. No selected text will be sent."));
                 }
                 settings_grid("read_selection_settings").show(ui, |ui| {
                     text_help_short(ui, "Read selection shortcut", &mut self.settings.read_selection_hotkey,
                         "Example: ctrl+alt+r. Press again to stop playback. Leave blank to disable. Save settings to apply.");
                     if let Err(message) = read_selection::validate(&self.settings) {
                         ui.label("");
-                        ui.colored_label(palette.warn_text, message);
+                        ui.colored_label(palette.warn_text, tr_text(ui, &message));
                         ui.end_row();
                     }
-                    ui.label("AI voice");
+                    ui.label(tr(ui, "AI voice"));
                     let voice = &mut self.settings.tts_voice;
                     egui::ComboBox::from_id_salt("tts_voice")
                         .selected_text(voice.as_str())
@@ -37,21 +37,21 @@ impl WhisperDictateApp {
                             }
                         });
                     ui.end_row();
-                    ui.label("OpenAI API key");
+                    ui.label(tr(ui, "OpenAI API key"));
                     ui.horizontal_wrapped(|ui| {
                         let editing_openai = self.current_cloud_provider() == CloudProvider::OpenAi
                             && self.stt_api_key_input != self.saved_stt_api_key_input;
-                        if ui.add_enabled(!editing_openai, egui::Button::new("Manage OpenAI key…"))
-                            .on_disabled_hover_text("Save or discard the pending OpenAI dictation key first.")
+                        if ui.add_enabled(!editing_openai, egui::Button::new(tr(ui, "Manage OpenAI key…")))
+                            .on_disabled_hover_text(tr(ui, "Save or discard the pending OpenAI dictation key first."))
                             .clicked() {
                             self.read_selection_key = Some(String::new());
                         }
-                        ui.hyperlink_to("Get an OpenAI key", OPENAI_KEYS_URL);
+                        ui.hyperlink_to(tr(ui, "Get an OpenAI key"), OPENAI_KEYS_URL);
                     });
                     ui.end_row();
                 });
                 if let Some(message) = self.read_selection.status() {
-                    ui.label(message);
+                    ui.label(tr_text(ui, message));
                 }
             });
         self.openai_key_dialog(ui);
@@ -63,15 +63,15 @@ impl WhisperDictateApp {
         };
         let dialog = egui::Modal::new(ui.scope_id().with("read_selection_key")).show(ui.ctx(), |ui| {
             ui.set_max_width(520.0);
-            ui.heading("OpenAI API key");
-            ui.label("Read selection and OpenAI dictation share this key. Saving it does not switch dictation providers. You can also set OPENAI_API_KEY.");
+            ui.heading(tr(ui, "OpenAI API key"));
+            ui.label(tr(ui, "Read selection and OpenAI dictation share this key. Saving it does not switch dictation providers. You can also set OPENAI_API_KEY."));
             settings_grid("openai_key_edit").show(ui, |ui| {
                 password_enabled(ui, true, "New key", key, &mut self.read_selection_key_reveal_until,
                     "Replace the saved OpenAI key. Keys are not written to config.json.");
             });
             ui.horizontal_wrapped(|ui| {
-                let save = ui.add_enabled(!key.trim().is_empty(), egui::Button::new("Save OpenAI key")).clicked();
-                (save, ui.button("Remove saved key").clicked(), ui.button("Cancel").clicked())
+                let save = ui.add_enabled(!key.trim().is_empty(), egui::Button::new(tr(ui, "Save OpenAI key"))).clicked();
+                (save, ui.button(tr(ui, "Remove saved key")).clicked(), ui.button(tr(ui, "Cancel")).clicked())
             }).inner
         });
         let (save, remove, cancel) = dialog.inner;

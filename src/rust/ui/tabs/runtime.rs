@@ -282,7 +282,7 @@ impl WhisperDictateApp {
             );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                metric_box(ui, "Backend", self.backend_summary(), palette)
+                metric_box(ui, "Backend", tr(ui, self.backend_summary()), palette)
                     .on_hover_text("The active speech-to-text engine for this session.");
                 metric_box(
                     ui,
