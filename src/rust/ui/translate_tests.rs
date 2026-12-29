@@ -206,23 +206,32 @@ fn translations_are_complete_and_unambiguous() {
     }
 }
 
-/// A changed English text silently loses its translation; find those.
-#[test]
-fn every_translation_belongs_to_a_text_in_the_code() {
+/// The code in `folder`, except the translations and tests.
+fn source_code(folder: &str) -> String {
     fn read(dir: &std::path::Path, code: &mut String) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() && !["target", "translate", "tests"].contains(&name.as_str()) {
                 read(&path, code);
-            } else if name.ends_with(".rs") && !name.starts_with("translate") {
+            } else if name.ends_with(".rs")
+                && !name.starts_with("translate")
+                && !name.ends_with("_tests.rs")
+            {
                 code.push_str(&std::fs::read_to_string(path).unwrap());
             }
         }
     }
     let mut code = String::new();
-    read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")), &mut code);
-    let joined = join_literals(&code);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    read(&root.join(folder), &mut code);
+    code
+}
+
+/// A changed English text silently loses its translation; find those.
+#[test]
+fn every_translation_belongs_to_a_text_in_the_code() {
+    let joined = join_literals(&source_code(""));
     let unknown: Vec<_> = TABLES
         .iter()
         .copied()
@@ -261,5 +270,69 @@ fn values_that_are_known_texts_are_translated_too() {
         .unwrap(),
         "Kan bruges, men lyden er svag, der er en del baggrundsstøj. \
          Niveauerne er sat. Gem indstillingerne for at beholde dem."
+    );
+}
+
+/// The fixed parts of a text with `{…}` values.
+fn fixed_parts(text: &str) -> Vec<&str> {
+    text.split('{')
+        .map(|part| part.split_once('}').map_or(part, |(_, fixed)| fixed))
+        .collect()
+}
+
+#[test]
+fn every_status_message_is_translated() {
+    let assignment = regex::Regex::new(
+        r#"(?:settings_status|api_key_status|last_runtime_error|let (?:mut )?(?:message|status))\s*=\s*(?:Some\()?(?:format!\(\s*)?"((?:[^"\\]|\\.)*)""#,
+    )
+    .unwrap();
+    // Escaped quotes stay escaped, so a literal ends at its closing quote.
+    let code = source_code("ui").replace("\r\n", "\n");
+    let code = regex::Regex::new(r"\\\n\s*")
+        .unwrap()
+        .replace_all(&code, "");
+    let known: BTreeSet<_> = TABLES
+        .iter()
+        .copied()
+        .flatten()
+        .map(|(english, _)| fixed_parts(english))
+        .collect();
+    let mut found = 0;
+    let missing: BTreeSet<_> = assignment
+        .captures_iter(&code)
+        .map(|captures| captures.get(1).unwrap().as_str())
+        .inspect(|_| found += 1)
+        .flat_map(|text| text.split(" | "))
+        .filter(|text| {
+            let fixed = fixed_parts(text);
+            let has_words = fixed.iter().any(|part| part.contains(char::is_alphabetic));
+            has_words && !known.contains(&fixed)
+        })
+        .collect();
+    assert!(found > 40, "only {found} messages found");
+    assert!(missing.is_empty(), "not translated: {missing:#?}");
+}
+
+#[test]
+fn messages_are_translated_part_by_part() {
+    let context = egui::Context::default();
+    set_text_language(&context, "da");
+    let mut shown = Vec::new();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        shown = [
+            "API key rejected.\nCheck the key in Speech settings.\nInvalid key: sk-1",
+            "Saved settings: C:\\a | Cleared saved Groq API key.   ·   No Groq API key saved.",
+        ]
+        .map(|text| tr_message(ui, text))
+        .to_vec();
+    });
+    output.textures_delta.clear();
+    assert_eq!(
+        shown,
+        [
+            "API-nøglen blev afvist. Tjek nøglen under Tale. Invalid key: sk-1",
+            "Indstillingerne er gemt: C:\\a | Den gemte API-nøgle til Groq er fjernet.   ·   \
+             Der er ikke gemt en API-nøgle til Groq.",
+        ]
     );
 }

@@ -340,7 +340,7 @@ impl WhisperDictateApp {
             }
         }
         if !messages.is_empty() {
-            self.settings_status = messages.join(" ");
+            self.settings_status = messages.join(" | ");
         }
     }
 

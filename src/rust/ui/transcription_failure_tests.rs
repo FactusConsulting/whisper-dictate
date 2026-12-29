@@ -18,7 +18,7 @@ fn rate_limit_says_when_to_retry_and_quotes_the_provider() {
         describe(&error),
         (
             "Speech provider limit reached",
-            "Try again in 15 minutes. Limit 100, Used 100.".to_owned()
+            "Try again in 15 minutes.\nLimit 100, Used 100.".to_owned()
         )
     );
     assert_eq!(
@@ -37,7 +37,7 @@ fn rejected_key_points_at_the_settings() {
         describe(multiline),
         (
             "API key rejected",
-            "Check the key in Speech settings. Incorrect API key.".to_owned()
+            "Check the key in Speech settings.\nIncorrect API key.".to_owned()
         )
     );
     let live = "OpenAI Realtime refused the connection (401 Unauthorized)";
@@ -74,6 +74,6 @@ fn waits_are_rounded_up() {
         (91, "2 minutes"),
         (5401, "2 hours"),
     ] {
-        assert_eq!(wait_text(seconds), text);
+        assert_eq!(retry_text(seconds), format!("Try again in {text}."));
     }
 }

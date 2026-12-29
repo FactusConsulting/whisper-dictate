@@ -105,6 +105,7 @@ pub(in crate::ui) fn render_api_check_indicator(
     let Some((icon, color, hover)) = api_check_indicator_parts(status, in_flight, palette) else {
         return;
     };
+    let hover = tr_message(ui, &hover);
     ui.add_space(4.0);
     if in_flight {
         // The spinner carries the motion, so the hourglass icon is unused here;

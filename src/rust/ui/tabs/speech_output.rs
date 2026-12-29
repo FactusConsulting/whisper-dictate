@@ -112,7 +112,7 @@ impl WhisperDictateApp {
                             .as_ref()
                             .is_some_and(AppSettings::uses_official_openai_stt))
                 {
-                    message.push_str(" Restart dictation to apply the OpenAI key change.");
+                    message.push_str(" | Restart dictation to apply the OpenAI key change.");
                 }
                 self.append_runtime_log(format!("[ui] {message} {}", report.log_details()));
                 self.settings_status = message;

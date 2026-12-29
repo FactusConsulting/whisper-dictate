@@ -243,7 +243,7 @@ fn failed_transcription_shows_a_readable_status_through_ready() {
 
     assert_eq!(
         app.last_runtime_error.as_deref(),
-        Some("API key rejected. Check the key in Speech settings.")
+        Some("API key rejected.\nCheck the key in Speech settings.")
     );
 }
 

@@ -317,8 +317,12 @@ impl WhisperDictateApp {
         }
         if let Some(error) = self.last_runtime_error.as_deref() {
             ui.add(
-                egui::Label::new(egui::RichText::new(error).small().color(palette.error_text))
-                    .wrap(),
+                egui::Label::new(
+                    egui::RichText::new(tr_message(ui, error))
+                        .small()
+                        .color(palette.error_text),
+                )
+                .wrap(),
             );
         }
     }

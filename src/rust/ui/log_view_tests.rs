@@ -670,7 +670,7 @@ fn failed_transcription_shows_the_provider_error_instead_of_no_speech() {
         assert_eq!(cards[0].badge, "Error");
         assert_eq!(
             cards[0].detail,
-            "Try again in 30 seconds. Limit 100, Used 100."
+            "Try again in 30 seconds.\nLimit 100, Used 100."
         );
     }
 }

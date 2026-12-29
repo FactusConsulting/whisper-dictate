@@ -68,9 +68,15 @@ fn runtime_log_card_text(
         RuntimeLogCardKind::FinalText => 17.0,
         _ => 14.0,
     };
+    // Dictated text is shown as it is.
+    let title = if card.transcript().is_some() {
+        card.title.clone()
+    } else {
+        tr_known(ui, &card.title)
+    };
     ui.add(
         egui::Label::new(
-            egui::RichText::new(&card.title)
+            egui::RichText::new(title)
                 .size(title_size)
                 .strong()
                 .color(palette.text),
@@ -106,28 +112,29 @@ fn runtime_log_card_text(
         }
         let response = ui.add(
             egui::Label::new(
-                egui::RichText::new(detail_line)
+                egui::RichText::new(tr_known(ui, detail_line))
                     .size(12.0)
                     .color(palette.text_muted),
             )
             .wrap(),
         );
         if let Some(hover) = diagnostic_detail_hover(detail_line) {
-            let _ = response.on_hover_text(hover);
+            let _ = response.on_hover_text(tr(ui, hover));
         }
     }
     if !badge.is_empty() {
         ui.add_space(2.0);
-        let pill = status_pill(ui, badge, accent, palette);
+        let pill = status_pill(ui, &tr_known(ui, badge), accent, palette);
         // Match against the catalogue strings (both languages) instead of
         // duplicating the translations here — a tweak in text.rs must not
         // silently detach this hover.
         if badge == ui_text("en", UiTextKey::Dictation)
             || badge == ui_text("da", UiTextKey::Dictation)
         {
-            let _ = pill.on_hover_text(
+            let _ = pill.on_hover_text(tr(
+                ui,
                 "One complete dictation: from key down to key up, with its measurements.",
-            );
+            ));
         }
     }
 }
