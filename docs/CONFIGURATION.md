@@ -1067,7 +1067,8 @@ For settings marked **Restart**, use the runtime restart control or restart your
 **Used this month** on the Speech page shows how many minutes of recording each speech
 engine received. The totals are in `usage.json` next to the history file, per month in UTC,
 for up to 24 months. The file holds no text. Cancelled recordings count for OpenAI Live,
-which receives audio while you speak. Files, benchmarks and tests are not counted. Delete
+which receives audio while you speak. For the other engines, the time is without the silence
+that is cut off, and recordings that are cancelled, too quiet or fail do not count. Files, benchmarks and tests are not counted. Delete
 the file to start over.
 
 ### Custom dictionary

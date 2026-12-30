@@ -58,3 +58,13 @@ fn engines_are_told_apart_by_where_the_audio_goes() {
     assert_eq!(engine_id(true, false, "groq"), "groq");
     assert_eq!(engine_id(true, false, "custom"), "custom");
 }
+
+#[test]
+fn a_file_that_cannot_be_written_does_not_stop_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let not_a_folder = dir.path().join("file");
+    std::fs::write(&not_a_folder, "x").unwrap();
+    let path = not_a_folder.join("usage.json");
+    record(&path, "local", 1.0);
+    assert!(this_month(&path).is_empty());
+}

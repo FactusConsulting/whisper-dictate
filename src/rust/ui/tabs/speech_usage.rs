@@ -32,7 +32,7 @@ fn usage_parts(month: &crate::usage::Month) -> Vec<String> {
 impl WhisperDictateApp {
     /// Nothing is shown before the first dictation of the month.
     pub(super) fn usage_row(&self, ui: &mut egui::Ui) {
-        const HELP: &str = "How long your recordings were this month (UTC), per speech engine. Cancelled recordings count for OpenAI – Live, because it receives them while you speak. Files, benchmarks and tests are not counted. The exact bill is with the provider.";
+        const HELP: &str = "How long your recordings were this month (UTC), per speech engine. Cancelled recordings count only for OpenAI – Live, because it receives them while you speak. Files, benchmarks and tests are not counted. The exact bill is with the provider.";
         let parts = usage_parts(&self.usage);
         if parts.is_empty() {
             return;

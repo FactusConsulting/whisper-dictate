@@ -233,5 +233,5 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("{minutes} min with your own server", "{minutes} min med din egen server"),
     ("{minutes} min on this computer", "{minutes} min på denne computer"),
     ("See the exact usage at OpenAI", "Se det præcise forbrug hos OpenAI"),
-    ("How long your recordings were this month (UTC), per speech engine. Cancelled recordings count for OpenAI – Live, because it receives them while you speak. Files, benchmarks and tests are not counted. The exact bill is with the provider.", "Hvor lange dine optagelser har været denne måned (UTC), fordelt på talemotor. Annullerede optagelser tæller med for OpenAI – live, fordi lyden sendes, mens du taler. Filer, benchmarks og test tæller ikke med. Den præcise regning findes hos udbyderen."),
+    ("How long your recordings were this month (UTC), per speech engine. Cancelled recordings count only for OpenAI – Live, because it receives them while you speak. Files, benchmarks and tests are not counted. The exact bill is with the provider.", "Hvor lange dine optagelser har været denne måned (UTC), fordelt på talemotor. Annullerede optagelser tæller kun med for OpenAI – live, fordi lyden sendes, mens du taler. Filer, benchmarks og test tæller ikke med. Den præcise regning findes hos udbyderen."),
 ];

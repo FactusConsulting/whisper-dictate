@@ -26,18 +26,22 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
 
     /// Call when a recording ends, however it ends.
     pub(super) fn meter_streamed(&self, samples: usize) {
-        self.meter(true, samples);
+        self.meter(true, samples as f64 / f64::from(SR));
     }
 
-    /// Call when a finished recording is handed to the engine.
-    pub(super) fn meter_submitted(&self, samples: usize) {
-        self.meter(false, samples);
+    /// Call with what the engine made of a finished recording. The length is
+    /// without the silence that was cut off, and a recording that the speech
+    /// gate rejected was never sent.
+    pub(super) fn meter_submitted(&self, result: &TranscribeResult) {
+        if result.gate.is_none() {
+            self.meter(false, result.duration_s);
+        }
     }
 
-    fn meter(&self, streams: bool, samples: usize) {
+    fn meter(&self, streams: bool, seconds: f64) {
         if let Some(meter) = self.usage_meter.as_ref() {
-            if meter.streams == streams && samples > 0 {
-                (meter.record)(samples as f64 / f64::from(SR));
+            if meter.streams == streams && seconds > 0.0 {
+                (meter.record)(seconds);
             }
         }
     }
