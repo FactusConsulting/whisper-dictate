@@ -1,5 +1,18 @@
 use super::*;
 
+pub(in crate::ui) const INSERT_OPTIONS: &[(&str, &str)] = &[
+    ("auto", "Automatic"),
+    ("type", "Typing"),
+    ("paste", "Pasting"),
+    ("print", "Only print it (no inserting)"),
+];
+const SPOKEN_PUNCTUATION_OPTIONS: &[(&str, &str)] = &[
+    ("off", "Off"),
+    ("en", "English"),
+    ("da", "Danish"),
+    ("both", "English and Danish"),
+];
+
 impl WhisperDictateApp {
     pub(in crate::ui) fn output_tab(&mut self, ui: &mut egui::Ui) {
         let palette = ui_palette(&self.settings.ui_theme);
@@ -14,30 +27,30 @@ impl WhisperDictateApp {
         settings_grid("output_settings")
             .show(ui, |ui| {
                 if setting_visible(mode, "inject_mode") {
-                    combo_help_short(
+                    combo_help_labeled(
                         ui,
-                        "Inject mode",
+                        "Insert text by",
                         &mut self.settings.inject_mode,
-                        &["auto", "type", "paste", "print"],
-                        "How text is inserted into the focused app. auto chooses the safest available strategy.",
+                        INSERT_OPTIONS,
+                        "How the text gets into the program you are using. Automatic picks the safest way.",
                     );
                 }
                 if setting_visible(mode, "format_commands") {
-                    combo_help_short(
+                    combo_help_labeled(
                         ui,
-                        "Format commands",
+                        "Spoken punctuation",
                         &mut self.settings.format_commands,
-                        &["off", "en", "da", "both"],
-                        "Enable spoken formatting commands such as punctuation and new lines.",
+                        SPOKEN_PUNCTUATION_OPTIONS,
+                        "Say for example \"comma\" or \"new line\" to insert it.",
                     );
                 }
                 if setting_visible(mode, "command_hook") {
                     let command_hook_before = self.settings.command_hook.clone();
                     text_help(
                         ui,
-                        "Command hook",
+                        "Run a command",
                         &mut self.settings.command_hook,
-                        "Optional command run after accepted utterances for advanced automation.",
+                        "A command that runs after each dictation. Leave it empty for none.",
                     );
                     let command_hook_after = self.settings.command_hook.clone();
                     self.record_nullable_text_edit(
@@ -53,26 +66,26 @@ impl WhisperDictateApp {
                         ui,
                         &language,
                         "command_hook_timeout_ms",
-                        "Command hook timeout ms",
+                        "Longest time for the command (ms)",
                         &mut self.settings.command_hook_timeout_ms,
-                        "Maximum time the command hook may run before it is treated as timed out.",
+                        "How long the command may run before it is stopped.",
                     );
                 }
                 if setting_visible(mode, "history_enabled") {
                     checkbox_help(
                         ui,
-                        "History enabled",
+                        "Save history",
                         &mut self.settings.history_enabled,
-                        "Store local utterance history for review, copying and dictionary suggestions.",
+                        "Keeps your dictations on this computer, so you can see and copy them and get suggestions for the dictionary.",
                     );
                 }
                 if self.settings.history_enabled && setting_visible(mode, "history_jsonl") {
                     let history_jsonl_before = self.settings.history_jsonl.clone();
                     text_help(
                         ui,
-                        "History JSONL",
+                        "History file",
                         &mut self.settings.history_jsonl,
-                        "Optional override path for local utterance history JSONL.",
+                        "Where the history is saved. Leave it empty for the usual place.",
                     );
                     let history_jsonl_after = self.settings.history_jsonl.clone();
                     self.record_nullable_text_edit(
@@ -82,8 +95,8 @@ impl WhisperDictateApp {
                     );
                 }
                 if self.settings.history_enabled && setting_visible(mode, "history_max_entries") {
-                    numeric_help(ui, &language, "history_max_entries", "History retained rows", &mut self.settings.history_max_entries,
-                        "0 keeps all history. A positive limit keeps the newest rows and one previous-generation recovery backup; do not share this file with metrics.");
+                    numeric_help(ui, &language, "history_max_entries", "Dictations to keep", &mut self.settings.history_max_entries,
+                        "0 keeps everything. Otherwise the newest are kept, with a backup of the previous file. Do not use the same file for metrics.");
                 }
             });
         if setting_visible(mode, "history_enabled") {

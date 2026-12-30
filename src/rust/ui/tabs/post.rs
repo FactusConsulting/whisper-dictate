@@ -51,7 +51,7 @@ impl WhisperDictateApp {
                     text_enabled(
                         ui,
                         true,
-                        "Post base URL",
+                        "Server address (URL)",
                         &mut self.settings.post_base_url,
                         "Base URL for the post-processing provider. Ollama normally uses http://localhost:11434; Groq/OpenAI use OpenAI-compatible HTTPS endpoints.",
                     );
@@ -62,7 +62,7 @@ impl WhisperDictateApp {
                         &language,
                         true,
                         "post_timeout_ms",
-                        "Post timeout ms",
+                        "Longest wait for a reply (ms)",
                         &mut self.settings.post_timeout_ms,
                         "Base (floor) time for post-processing. The effective timeout scales with the transcript length (longer text gets more time) up to a 30-second ceiling, then falls back to the uncleaned text.",
                     );
@@ -73,9 +73,9 @@ impl WhisperDictateApp {
                         &language,
                         true,
                         "post_max_input_chars",
-                        "Post max input chars",
+                        "Longest text to send",
                         &mut self.settings.post_max_input_chars,
-                        "Maximum transcript length sent to the post-processor.",
+                        "The longest text that is sent to be rewritten, in characters.",
                     );
                 }
                 if setting_visible(mode, "post_max_output_chars") {
@@ -84,9 +84,9 @@ impl WhisperDictateApp {
                         &language,
                         true,
                         "post_max_output_chars",
-                        "Post max output chars",
+                        "Longest text to accept",
                         &mut self.settings.post_max_output_chars,
-                        "Maximum accepted length of post-processed output.",
+                        "The longest rewritten text that is accepted, in characters.",
                     );
                 }
                 if setting_visible(mode, "post_api_key") {
@@ -98,9 +98,9 @@ impl WhisperDictateApp {
                     checkbox_enabled(
                         ui,
                         true,
-                        "Cloud redaction",
+                        "Hide sensitive text",
                         &mut self.settings.post_redact,
-                        "Before OpenAI-compatible post-processing, replace sensitive local text with placeholders and restore it afterward when possible.",
+                        "Replaces sensitive text with placeholders before it is sent, and puts it back afterwards when possible.",
                     );
                 }
                 if redaction_applies
@@ -110,9 +110,9 @@ impl WhisperDictateApp {
                     text_enabled(
                         ui,
                         true,
-                        "Redaction terms",
+                        "Words to hide",
                         &mut self.settings.post_redact_terms,
-                        "Comma-separated names or terms to redact before cloud post-processing. Emails, phone numbers and common tokens are detected automatically.",
+                        "Names or words, separated by commas, to hide before the text is sent. Email addresses, phone numbers and common access keys are found automatically.",
                     );
                 }
                 let post_redact_terms_after = self.settings.post_redact_terms.clone();
@@ -134,10 +134,10 @@ impl WhisperDictateApp {
     /// This matters ESPECIALLY in Simple mode (Opus review P1, 2026-09-16):
     /// `post_base_url` is an Advanced-only row, hidden in Simple, so before
     /// this fix it stayed pointed at the OLD provider's endpoint until Save
-    /// — but "Save post API key" and "Test post API" (both reachable from
+    /// — but "Save API key" and "Test connection" (both reachable from
     /// the Simple-visible key block) fire immediately. Changing Post
     /// processor from openai to groq (the two rows Simple DOES show) and
-    /// clicking "Test post API" sent the newly pasted Groq key straight to
+    /// clicking "Test connection" sent the newly pasted Groq key straight to
     /// `api.openai.com`. `normalize_postprocessor_settings` forces
     /// `post_base_url`/`post_model` onto the new provider's own values for
     /// groq/openai (a hosted provider has exactly one valid endpoint, so
@@ -161,7 +161,7 @@ impl WhisperDictateApp {
             "groq" => combo_enabled_labeled(
                 ui,
                 true,
-                "Post model",
+                "Model",
                 &mut self.settings.post_model,
                 GROQ_POST_MODELS,
                 GROQ_POST_MODEL_HELP,
@@ -169,17 +169,17 @@ impl WhisperDictateApp {
             "openai" => combo_enabled(
                 ui,
                 true,
-                "Post model",
+                "Model",
                 &mut self.settings.post_model,
                 OPENAI_POST_MODELS,
-                "OpenAI chat model used for the optional final text cleanup pass.",
+                "The OpenAI model that rewrites the text.",
             ),
             _ => text_enabled(
                 ui,
                 true,
-                "Post model",
+                "Model",
                 &mut self.settings.post_model,
-                "Model name for post-processing, for example an Ollama model.",
+                "The model that rewrites the text, for example an Ollama model.",
             ),
         }
     }
@@ -188,7 +188,7 @@ impl WhisperDictateApp {
         password_enabled(
             ui,
             true,
-            "Post API key",
+            "API key",
             &mut self.post_api_key_input,
             &mut self.post_api_key_reveal_until,
             "Optional separate API key for cloud post-processing. Stored in the OS credential store as VOICEPI_POST_API_KEY. If empty, the worker falls back to the speech recognition key when available.",
@@ -196,15 +196,21 @@ impl WhisperDictateApp {
         ui.label("");
         ui.horizontal_wrapped(|ui| {
             if ui
-                .button(tr(ui, "Save post API key"))
-                .on_hover_text(tr(ui, "Stores only the post-processing API key in the OS credential store."))
+                .button(tr(ui, "Save API key"))
+                .on_hover_text(tr(
+                    ui,
+                    "Saves only the key for rewriting, in the credential store of the system.",
+                ))
                 .clicked()
             {
                 self.save_post_api_key_now();
             }
             if ui
-                .button(tr(ui, "Test post API"))
-                .on_hover_text(tr(ui, "Sends a tiny chat-completions request to the selected post-processing provider and model."))
+                .button(tr(ui, "Test connection"))
+                .on_hover_text(tr(
+                    ui,
+                    "Sends a very short request to the selected provider and model.",
+                ))
                 .clicked()
             {
                 self.run_post_api_check();
@@ -232,7 +238,7 @@ impl WhisperDictateApp {
         ui.end_row();
     }
 
-    /// Render the inline ✓/✗/testing indicator next to "Test post API" from the
+    /// Render the inline ✓/✗/testing indicator next to "Test connection" from the
     /// stored `post_api_key_status` and whether the post-API check is in flight.
     /// Delegates to the shared `render_api_check_indicator` shell.
     fn test_post_api_indicator(&self, ui: &mut egui::Ui) {

@@ -23,7 +23,7 @@ impl WhisperDictateApp {
                  \"settings\" (config keys to override). The first matching profile wins; \
                  the active one is logged as \"[profile] active: …\". The starter entry \
                  below is inert until you edit its match. Full reference: \
-                 docs/CONFIGURATION.md → Target profiles.",
+                 docs/CONFIGURATION.md > Target profiles.",
             ))
             .color(palette.text_muted)
             .text_style(egui::TextStyle::Small),

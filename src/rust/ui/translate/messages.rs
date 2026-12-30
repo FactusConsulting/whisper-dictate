@@ -95,7 +95,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Could not load post-processing API key: {error}", "API-nøglen til omskrivning kunne ikke hentes: {error}"),
     ("Loaded saved {provider} API key from credential store.", "Den gemte API-nøgle til {provider} er hentet."),
     ("Loaded {provider} API key from environment. Use Save API key to store it.", "API-nøglen til {provider} er hentet fra en miljøvariabel. Vælg Gem API-nøgle for at gemme den."),
-    ("Loaded {provider} API key from environment. Save post API key to store it.", "API-nøglen til {provider} er hentet fra en miljøvariabel. Vælg Gem API-nøgle for at gemme den."),
     ("No {provider} API key saved. The worker can fall back to the speech recognition key if one is loaded.", "Der er ikke gemt en API-nøgle til {provider}. Nøglen til talegenkendelse bruges, hvis der er en."),
     ("No {provider} API key saved.", "Der er ikke gemt en API-nøgle til {provider}."),
     ("Post processor is local or disabled; no post API key needed.", "Omskrivning er slået fra eller lokal, så der skal ikke bruges en API-nøgle."),
@@ -150,4 +149,5 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Captured {chord}. Confirm it on the Shortcuts page before saving.", "Optaget: {chord}. Bekræft den på siden Genveje, før du gemmer."),
     ("Shortcut capture cancelled because you left the Shortcuts page.", "Optagelsen af genvejen blev annulleret, fordi du forlod siden Genveje."),
     ("Checking the model. Dictation starts when that is done.", "Kontrollerer modellen. Diktering starter, når det er færdigt."),
+    ("Another WhisperDictate is running (process {process}) and has the dictation shortcut. Close it, then press Start again.", "En anden WhisperDictate kører (proces {process}) og har genvejen til diktering. Luk den, og tryk derefter Start igen."),
 ];

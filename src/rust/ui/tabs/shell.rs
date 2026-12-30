@@ -213,8 +213,7 @@ impl WhisperDictateApp {
                         .strong(),
                 );
                 let runtime_error = self
-                    .last_runtime_error
-                    .as_deref()
+                    .shown_runtime_error()
                     .map(str::trim)
                     .filter(|error| !error.is_empty());
                 let (message, message_color) = if let Some(error) = runtime_error {

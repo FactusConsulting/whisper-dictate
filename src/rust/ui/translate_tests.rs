@@ -396,3 +396,25 @@ fn messages_are_translated_part_by_part() {
         ]
     );
 }
+
+/// The UI fonts draw a box for a character they lack.
+#[test]
+fn every_shown_character_is_in_the_fonts() {
+    let context = egui::Context::default();
+    let mut missing = BTreeSet::new();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        for (english, danish) in TABLES.iter().copied().flatten() {
+            for text in [english, danish] {
+                for style in [egui::TextStyle::Body, egui::TextStyle::Small] {
+                    let font = style.resolve(ui.style());
+                    let has_all = ui.fonts_mut(|fonts| fonts.has_glyphs(&font, text));
+                    if !has_all {
+                        missing.insert((*text).to_owned());
+                    }
+                }
+            }
+        }
+    });
+    output.textures_delta.clear();
+    assert!(missing.is_empty(), "not in the fonts: {missing:#?}");
+}

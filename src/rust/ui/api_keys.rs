@@ -205,7 +205,7 @@ pub(super) fn load_post_api_key_state(
 
     if let Some((env_key, from_stt)) = load_post_api_key_from_env(provider) {
         let status = format!(
-            "Loaded {} API key from environment. Save post API key to store it.",
+            "Loaded {} API key from environment. Use Save API key to store it.",
             provider.label()
         );
         return Ok((env_key, status, from_stt));

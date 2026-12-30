@@ -401,12 +401,10 @@ fn a_refused_push_to_talk_registration_raises_the_hotkey_banner() {
         .hotkey_conflict
         .clone()
         .expect("a refused registration must raise the banner");
-    // The banner is the ONLY place a GUI user learns why the hotkey stopped
-    // working, so it has to carry the whole story: which pid to quit, and
-    // what the refusal prevented.
-    assert!(banner.contains("pid 12345"), "{banner}");
-    assert!(banner.contains("f9"), "{banner}");
-    assert!(banner.contains("interleaving"), "{banner}");
+    // It says which process to close; the log has the full story.
+    assert!(banner.contains("process 12345"), "{banner}");
+    assert!(banner.contains("Close it"), "{banner}");
+    assert!(!banner.contains("REFUSED"), "{banner}");
 
     crate::hotkey::ptt_lock::report::clear();
 }
@@ -467,5 +465,58 @@ fn badge_label_reflects_toggle_mode() {
     assert_eq!(
         push_to_talk_badge_label("shift_r+ctrl_r", true, "da"),
         "Skiftetast: Shift (right) + Ctrl (right)"
+    );
+}
+
+/// Fail a start because another process holds the shortcut, with or without
+/// a published conflict.
+fn app_after_refused_start(conflict: bool, compact: bool) -> WhisperDictateApp {
+    crate::hotkey::ptt_lock::report::clear();
+    if conflict {
+        crate::hotkey::ptt_lock::report::record(refusal_conflict());
+    }
+    let mut app = test_app(AppSettings::default());
+    app.settings.update_check = false;
+    app.audio_devices_loaded = true;
+    app.tray.disable();
+    app.compact_mode = compact;
+    app.last_runtime_error = Some("an earlier error".to_owned());
+    app.supervisor
+        .send_event_for_tests(crate::runtime::RuntimeEvent::Error(
+            "native runtime start failed at ptt-ownership: refused".to_owned(),
+        ));
+    app.poll_runtime();
+    app
+}
+
+#[test]
+fn a_refused_start_is_explained_once_wherever_it_was_pressed() {
+    let _guard = ptt_slot_guard();
+    for (compact, tab) in [(false, Tab::Log), (false, Tab::Speech), (true, Tab::Log)] {
+        let mut app = app_after_refused_start(true, compact);
+        app.selected_tab = tab;
+        let texts = crate::ui::render_test_support::painted_texts_after_frames(
+            &mut app,
+            egui::vec2(1400.0, 1000.0),
+            2,
+        );
+        let explained = texts
+            .iter()
+            .filter(|painted| painted.text.contains("Another WhisperDictate is running"))
+            .count();
+        assert_eq!(explained, 1, "compact: {compact}, {tab:?}");
+        assert!(app.runtime_log.contains("ptt-ownership"));
+    }
+    crate::hotkey::ptt_lock::report::clear();
+}
+
+#[test]
+fn a_refused_start_without_a_published_conflict_keeps_its_own_error() {
+    let _guard = ptt_slot_guard();
+    let app = app_after_refused_start(false, false);
+    assert_eq!(app.hotkey_conflict, None);
+    assert_eq!(
+        app.shown_runtime_error(),
+        Some("native runtime start failed at ptt-ownership: refused")
     );
 }

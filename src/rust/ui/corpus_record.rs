@@ -80,7 +80,7 @@ impl CorpusRecordText {
             Self::SectionLabel => "Benchmark reference recordings",
             Self::SectionHelp => {
                 "Record the golden reference audio used by the speech-accuracy benchmark \
-                 (System → Run benchmark): pick an item, read the shown text aloud after \
+                 (System > Run benchmark): pick an item, read the shown text aloud after \
                  clicking Record, and the clip is saved where the benchmark scores it. This \
                  does NOT change your dictionary. Stop the dictation runtime first."
             }
@@ -99,7 +99,7 @@ impl CorpusRecordText {
             Self::RecordedMarker => "recorded",
             Self::PurposeIntro => {
                 "These recordings are the golden reference audio for the speech-accuracy \
-                 benchmark (System → Run benchmark). They do NOT change your dictionary."
+                 benchmark (System > Run benchmark). They do NOT change your dictionary."
             }
             Self::OverwriteNote => {
                 "Re-recording an item overwrites only that item's own audio file; your \
@@ -118,7 +118,7 @@ impl CorpusRecordText {
             Self::SectionLabel => "Benchmark-referenceoptagelser",
             Self::SectionHelp => {
                 "Optag den gyldne reference-lyd som tale-nøjagtigheds-benchmarken bruger \
-                 (System → Kør benchmark): vælg et element, læs den viste tekst højt efter \
+                 (System > Kør benchmark): vælg et element, læs den viste tekst højt efter \
                  du har klikket Optag, og klippet gemmes der hvor benchmarken scorer det. \
                  Dette ændrer IKKE din ordbog. Stop dikterings-runtimen først."
             }
@@ -137,7 +137,7 @@ impl CorpusRecordText {
             Self::RecordedMarker => "optaget",
             Self::PurposeIntro => {
                 "Disse optagelser er den gyldne reference-lyd til tale-nøjagtigheds-benchmarken \
-                 (System → Kør benchmark). De ændrer IKKE din ordbog."
+                 (System > Kør benchmark). De ændrer IKKE din ordbog."
             }
             Self::OverwriteNote => {
                 "At genoptage et element overskriver kun dette elements egen lydfil; din \
@@ -266,7 +266,7 @@ pub(in crate::ui) fn corpus_record_log_detail(outcome: &CorpusRecordOutcome) -> 
             let peak = peak_dbfs
                 .map(|db| format!(", peak {db:.1} dBFS"))
                 .unwrap_or_default();
-            format!("saved {id} → {path} ({seconds_recorded:.1}s{peak})")
+            format!("saved {id} > {path} ({seconds_recorded:.1}s{peak})")
         }
         CorpusRecordOutcome::Failed { error } => format!("failed: {error}"),
     }

@@ -413,7 +413,7 @@ impl UiTextKey {
             UiTextKey::MicMeterInactive => "Not recording",
             UiTextKey::MicLevelPending => "Waiting for audio level",
             UiTextKey::DeviceUnusableTitle => "Microphone unavailable",
-            UiTextKey::HotkeyConflictTitle => "Push-to-talk is in use by another window",
+            UiTextKey::HotkeyConflictTitle => "WhisperDictate is already running",
             UiTextKey::RunBenchmark => "Run benchmark",
             UiTextKey::RunBenchmarkHelp => {
                 "Run the golden benchmark corpus (benchmark/corpus.json) through the \
@@ -660,7 +660,7 @@ impl UiTextKey {
             UiTextKey::MicMeterInactive => "Optager ikke",
             UiTextKey::MicLevelPending => "Afventer lydniveau",
             UiTextKey::DeviceUnusableTitle => "Mikrofon utilgængelig",
-            UiTextKey::HotkeyConflictTitle => "Tale-tasten bruges af et andet vindue",
+            UiTextKey::HotkeyConflictTitle => "WhisperDictate kører allerede",
             UiTextKey::RunBenchmark => "Kør benchmark",
             UiTextKey::RunBenchmarkHelp => {
                 "Kør det gyldne benchmark-korpus (benchmark/corpus.json) gennem den \
