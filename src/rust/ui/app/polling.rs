@@ -3,6 +3,24 @@
 use super::*;
 
 impl WhisperDictateApp {
+    /// The text of the "already running" banner if that is why the start
+    /// failed; any other error stays as it is.
+    fn plain_runtime_error(&mut self, error: &str) -> String {
+        self.refresh_hotkey_conflict();
+        self.hotkey_conflict
+            .clone()
+            .filter(|_| error.contains(crate::runtime::supervisor::PTT_OWNERSHIP_STAGE))
+            .unwrap_or_else(|| error.to_owned())
+    }
+
+    /// The error to show next to other content. The full window already has
+    /// the "already running" banner; the compact strip does not.
+    pub(in crate::ui) fn shown_runtime_error(&self) -> Option<&str> {
+        self.last_runtime_error
+            .as_deref()
+            .filter(|error| self.compact_mode || self.hotkey_conflict.as_deref() != Some(*error))
+    }
+
     pub(in crate::ui) fn poll_runtime(&mut self) {
         self.refresh_hotkey_conflict();
         for event in self.supervisor.poll() {
@@ -36,9 +54,7 @@ impl WhisperDictateApp {
                     self.device_error = None;
                     self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
                     self.last_runtime_error_from_runtime = true;
-                    // The banner says it in plain words.
-                    self.last_runtime_error =
-                        (!message.contains("ptt-ownership")).then(|| message.clone());
+                    self.last_runtime_error = Some(self.plain_runtime_error(&message));
                     self.append_runtime_log(format!("[ui] runtime error: {message}"));
                 }
             }

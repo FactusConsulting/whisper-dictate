@@ -322,6 +322,9 @@ pub(super) fn ascii_escape(value: &str) -> String {
     value.chars().flat_map(char::escape_default).collect()
 }
 
+/// The start stage at which another process turned out to hold push-to-talk.
+pub(crate) const PTT_OWNERSHIP_STAGE: &str = "ptt-ownership";
+
 pub(super) fn install_error_stage(error: &InProcessInstallError) -> &'static str {
     match error {
         InProcessInstallError::FeaturesMissing => "feature-check",
@@ -329,7 +332,7 @@ pub(super) fn install_error_stage(error: &InProcessInstallError) -> &'static str
         InProcessInstallError::EmptyChord => "hotkey-config",
         InProcessInstallError::MissingBackend(_) => "backend-build",
         InProcessInstallError::HotkeyInstallFailed(_) => "hotkey-install",
-        InProcessInstallError::PttAlreadyHeld(_) => "ptt-ownership",
+        InProcessInstallError::PttAlreadyHeld(_) => PTT_OWNERSHIP_STAGE,
         InProcessInstallError::Panicked(_) => "panic-boundary",
     }
 }

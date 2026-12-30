@@ -189,7 +189,7 @@ impl WhisperDictateApp {
             .as_deref()
             .filter(|text| !text.trim().is_empty())
             .map(str::to_owned);
-        if transcript.is_none() && self.last_runtime_error.is_none() {
+        if transcript.is_none() && self.shown_runtime_error().is_none() {
             return;
         }
         ui.add_space(6.0);
@@ -315,7 +315,7 @@ impl WhisperDictateApp {
                     });
                 });
         }
-        if let Some(error) = self.last_runtime_error.as_deref() {
+        if let Some(error) = self.shown_runtime_error() {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(tr_message(ui, error))
