@@ -71,6 +71,13 @@ reason is written to the runtime log, and no error banner is raised. A start
 that fails is reported in the log exactly as a manual Start would be and is
 never retried; the Start button stays available.
 
+With a local model, the app first checks the model file in the background. A
+start or restart asked for during that check waits: the status shows
+**Starting** and the status bar says **Checking the model. Dictation starts
+when that is done.** Dictation then starts by itself. Press **Stop** to cancel
+the waiting start. If the check finds a missing or damaged model, dictation
+does not start, and the reason is shown.
+
 ## Simple / Advanced settings mode
 
 The Settings sidebar has a **Simple / Advanced** switch above the tab list.
