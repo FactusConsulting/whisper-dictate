@@ -10,35 +10,16 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error, Message, WebSocket};
 
-pub(crate) enum Intent {
-    Transcription,
-    #[cfg(all(
-        feature = "audio-capture",
-        feature = "rust-hotkeys",
-        any(windows, target_os = "linux")
-    ))]
-    Speech,
-}
-
 pub(crate) struct Endpoint {
     url: &'static str,
     #[cfg(test)]
     port: Option<u16>,
 }
 
-impl Intent {
-    pub(crate) fn endpoint(self) -> Endpoint {
-        let url = match self {
-            Self::Transcription => "wss://api.openai.com/v1/realtime?intent=transcription",
-            #[cfg(all(
-                feature = "audio-capture",
-                feature = "rust-hotkeys",
-                any(windows, target_os = "linux")
-            ))]
-            Self::Speech => "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
-        };
-        Endpoint {
-            url,
+impl Endpoint {
+    pub(crate) fn transcription() -> Self {
+        Self {
+            url: "wss://api.openai.com/v1/realtime?intent=transcription",
             #[cfg(test)]
             port: loopback::PORT.get(),
         }
@@ -182,7 +163,7 @@ pub(crate) mod loopback {
 
     pub(crate) fn with_socket(run: impl FnOnce(Socket, &mut Peer)) {
         with_peer(|peer| {
-            let endpoint = Intent::Transcription.endpoint();
+            let endpoint = Endpoint::transcription();
             let client = std::thread::spawn(move || {
                 connect("local-test", endpoint, Duration::from_secs(5)).unwrap()
             });
@@ -257,11 +238,7 @@ mod tests {
     use std::net::TcpListener;
 
     fn dial(key: &str) -> Result<Socket> {
-        connect(
-            key,
-            Intent::Transcription.endpoint(),
-            Duration::from_secs(5),
-        )
+        connect(key, Endpoint::transcription(), Duration::from_secs(5))
     }
 
     #[test]

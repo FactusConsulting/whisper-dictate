@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 
-use crate::realtime::{self, Intent};
+use crate::realtime::{self, Endpoint};
 
 mod pcm;
 #[cfg(test)]
@@ -77,7 +77,7 @@ impl LiveSession {
     ) -> Result<Self> {
         ensure!(!api_key.trim().is_empty(), "OpenAI API key is missing");
         let timeout = Duration::from_millis(timeout_ms).min(MAX_SESSION);
-        let endpoint = Intent::Transcription.endpoint();
+        let endpoint = Endpoint::transcription();
         let shared = Arc::new(Shared::default());
         let worker = Arc::clone(&shared);
         let (tx, result) = mpsc::sync_channel(1);

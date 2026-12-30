@@ -49,7 +49,6 @@ const NEUTRAL: &[&str] = &[
     "vtest",
     "auto",
     "cpu",
-    "marin",
     "pause",
     "whisper",
     "groq",
@@ -129,16 +128,11 @@ fn states(tab: Tab) -> Vec<State> {
             cloud("custom", "my-model"),
             cloud("custom", crate::cloud_api::HVISKE_V6),
         ],
-        Tab::Shortcuts => vec![
-            Box::new(|app| app.settings.read_selection_hotkey = "ctrl+alt+r".to_owned()),
-            Box::new(|app| app.settings.read_selection_hotkey = "a".to_owned()),
-            Box::new(|app| {
-                local_only(app);
-                app.runtime_state = RuntimeState::Running;
-                app.settings.read_selection_hotkey = "ctrl+alt+r".to_owned();
-                app.settings.copy_last_hotkey = "ctrl+shift+f8".to_owned();
-            }),
-        ],
+        Tab::Shortcuts => vec![Box::new(|app| {
+            local_only(app);
+            app.runtime_state = RuntimeState::Running;
+            app.settings.copy_last_hotkey = "ctrl+shift+f8".to_owned();
+        })],
         Tab::Quality => vec![
             cloud("openai", crate::cloud_api::OPENAI_LIVE_MODEL),
             Box::new(|app| app.settings.audio_ducking = true),

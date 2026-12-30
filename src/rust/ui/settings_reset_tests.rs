@@ -10,8 +10,6 @@ fn changed_settings() -> AppSettings {
         stt_base_url: "https://api.groq.com/openai/v1".to_owned(),
         stt_timeout_ms: "12345".to_owned(),
         stt_keywords: false,
-        read_selection_hotkey: "ctrl+alt+r".to_owned(),
-        tts_voice: "cedar".to_owned(),
         device: "cuda".to_owned(),
         audio_device: "Yeti".to_owned(),
         lang: "da".to_owned(),
@@ -450,11 +448,6 @@ fn shortcuts_page_reset_only_touches_the_shortcuts_it_shows() {
         reset_tab_settings(&mut settings, Tab::Shortcuts, mode);
 
         assert_eq!(settings.key, defaults.key);
-        assert_eq!(
-            settings.read_selection_hotkey,
-            defaults.read_selection_hotkey
-        );
-        assert_eq!(settings.tts_voice, defaults.tts_voice);
         let hidden_kept = mode == SettingsMode::Simple;
         assert_eq!(settings.toggle_mode, hidden_kept);
         assert_eq!(settings.copy_last_hotkey == "ctrl+shift+f8", hidden_kept);

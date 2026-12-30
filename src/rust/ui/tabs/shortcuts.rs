@@ -1,5 +1,5 @@
 //! The Shortcuts page: every keyboard shortcut, starting with the one for
-//! dictation. Read-aloud is here because a shortcut is what starts it.
+//! dictation.
 
 use super::*;
 
@@ -32,8 +32,6 @@ impl WhisperDictateApp {
         ui.heading(tr(ui, "Shortcuts"));
         ui.add_space(6.0);
         self.dictation_shortcut_group(ui, palette, mode);
-        ui.add_space(6.0);
-        self.read_selection_group(ui, palette);
         #[cfg(windows)]
         if setting_visible(mode, "copy_last_hotkey") {
             ui.add_space(6.0);

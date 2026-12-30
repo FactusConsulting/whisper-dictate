@@ -53,69 +53,6 @@ fn retired_provider_can_be_replaced_without_losing_other_settings_or_starting_cl
 }
 
 #[test]
-fn read_selection_key_is_scoped_to_openai_and_does_not_change_local_dictation() {
-    let _lock = crate::test_env_lock::lock_env();
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("config.json");
-    let _config = EnvVarGuard::set("VOICEPI_CONFIG", &config.to_string_lossy());
-    let _store = EnvVarGuard::set(
-        SECRET_STORE_ENV,
-        &dir.path().join("keys.json").to_string_lossy(),
-    );
-    let _disable = EnvVarGuard::set(DISABLE_OS_KEYRING_ENV, "1");
-    let _openai = EnvVarGuard::remove("OPENAI_API_KEY");
-    let _stt = EnvVarGuard::set("VOICEPI_STT_API_KEY", "another-provider");
-    let mut app = test_app(AppSettings {
-        stt_provider: "groq".to_owned(),
-        stt_base_url: GROQ_STT_BASE_URL.to_owned(),
-        ..Default::default()
-    });
-    assert!(WhisperDictateApp::read_selection_api_key().is_none());
-    let _openai = EnvVarGuard::set("OPENAI_API_KEY", "openai-environment");
-    assert_eq!(
-        WhisperDictateApp::read_selection_api_key().as_deref(),
-        Some("openai-environment")
-    );
-
-    app.read_selection_key = Some("openai-saved".to_owned());
-    app.save_read_selection_key();
-    assert_eq!(
-        WhisperDictateApp::read_selection_api_key().as_deref(),
-        Some("openai-saved")
-    );
-    assert!(app.read_selection_key.is_none());
-    assert!(app.stt_api_key_input.is_empty());
-    assert!(!app.runtime_log.contains("openai-saved"));
-    assert!(!config.exists());
-    assert!(!app.has_unsaved_settings());
-    assert_eq!(app.settings.stt_backend, "whisper");
-    assert_eq!(app.settings.stt_provider, "groq");
-}
-
-#[test]
-fn invalid_read_shortcut_prevents_save_and_preserves_pending_changes() {
-    let _lock = crate::test_env_lock::lock_env();
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("config.json");
-    let _config = EnvVarGuard::set("VOICEPI_CONFIG", &config.to_string_lossy());
-    let mut app = test_app(AppSettings::default());
-    app.settings.read_selection_hotkey = app.settings.key.clone();
-    app.save_settings();
-    assert!(!config.exists());
-    assert!(app.has_unsaved_settings());
-    assert!(app
-        .settings_status
-        .contains("Read selection shortcut is invalid"));
-    app.settings.read_selection_hotkey = "ctrl+alt+r".to_owned();
-    app.save_settings();
-    assert_eq!(
-        config::load_settings().unwrap().read_selection_hotkey,
-        "ctrl+alt+r"
-    );
-    assert!(!app.has_unsaved_settings());
-}
-
-#[test]
 fn cloud_provider_prefers_saved_provider_over_stale_url() {
     let settings = AppSettings {
         stt_provider: "groq".to_owned(),

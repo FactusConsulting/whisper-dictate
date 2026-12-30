@@ -56,10 +56,6 @@ pub(super) fn editable_settings() -> Result<(AppSettings, Option<String>)> {
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn save_settings(&mut self) {
-        if let Err(error) = read_selection::validate(&self.settings) {
-            self.settings_status = format!("Read selection shortcut is invalid: {error}");
-            return;
-        }
         #[cfg(windows)]
         if let Err(error) = validate_copy_last_hotkey(
             &self.settings.copy_last_hotkey,

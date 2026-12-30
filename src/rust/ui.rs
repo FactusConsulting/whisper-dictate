@@ -65,7 +65,6 @@ mod log_cache_tests;
 mod log_render;
 mod platform;
 mod previews;
-mod read_selection;
 #[cfg(test)]
 mod render_test_support;
 mod secret_store;
@@ -579,9 +578,6 @@ struct WhisperDictateApp {
     /// Empty when no downloads have been kicked off this session — never
     /// persisted.
     pub(in crate::ui) whisper_model_downloads: whisper_models_state::WhisperModelDownloads,
-    read_selection: read_selection::Controller,
-    read_selection_key: Option<String>,
-    read_selection_key_reveal_until: Option<Instant>,
     /// Session-only state for the Speech-tab shortcut capture control.
     hotkey_capture: HotkeyCaptureState,
     /// Progress of the launch-time `ui_autostart_runtime` one-shot. Starts at
@@ -720,9 +716,6 @@ impl Default for WhisperDictateApp {
             tray: TrayManager::new(),
             last_logged_tray_state: None,
             whisper_model_downloads: whisper_models_state::WhisperModelDownloads::new(),
-            read_selection: read_selection::Controller::default(),
-            read_selection_key: None,
-            read_selection_key_reveal_until: None,
             hotkey_capture: HotkeyCaptureState::default(),
             autostart_stage: AutostartStage::default(),
         }

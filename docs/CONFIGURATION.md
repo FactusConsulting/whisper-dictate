@@ -76,7 +76,7 @@ never retried; the Start button stays available.
 The Settings sidebar has a **Simple / Advanced** switch above the tab list.
 **Simple** narrows the UI to a handful of essential settings — speech engine,
 cloud provider, model, cloud API key, language and microphone
-(Speech tab), the dictation and read-aloud shortcuts (Shortcuts tab), inject mode (Output tab), post processor + post mode and the
+(Speech tab), the dictation shortcut (Shortcuts tab), inject mode (Output tab), post processor + post mode and the
 post API key (Post tab), and UI language/theme plus the
 "start dictation on launch" toggle (System tab) —
 and hides the Quality, Dictionary, and Profiles tabs entirely.
@@ -124,8 +124,6 @@ Use the **Key** column for `config.json` and the **Env var** column for environm
 | `cycle_mode_hotkey` | `VOICEPI_CYCLE_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that rotates the post-processing mode through raw, clean, prompt, terminal, slack, email, and bullets (wrapping back to raw), then saves the setting and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
 | `raw_mode_hotkey` | `VOICEPI_RAW_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that switches the post-processing mode to raw, saves the setting, and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
 | `clean_mode_hotkey` | `VOICEPI_CLEAN_MODE_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows GUI shortcut that switches the post-processing mode to clean, saves the setting, and reports the new mode on the runtime log. Leave blank to disable. Requires the RegisterHotKey listener; changing it requires restarting the runtime. |
-| `read_selection_hotkey` | `VOICEPI_READ_SELECTION_HOTKEY` | _(unset)_ | Value | Restart | Optional Windows or Linux desktop shortcut. Press to send selected text to OpenAI for speech synthesis. Press again to stop playback. Leave blank to disable. Requires an OpenAI API key and is unavailable in local-only mode. |
-| `tts_voice` | `VOICEPI_TTS_VOICE` | `marin` | Value | Restart | OpenAI voice for reading selected text aloud. |
 | `model` | `VOICEPI_MODEL` | `large-v3-turbo` | Value | Restart | Local Whisper model. Settings only offers models that fit a supported Vulkan GPU. Danish Turbo (edda-v0.2) and Danish Quality (edda-v0.2-large) require an explicit selection and transcribe in Danish regardless of the language setting. Download the selected model explicitly before starting. Hidden legacy tiny, base, small, medium, tiny.en, base.en, and small.en values remain valid configuration values. |
 | `stt_backend` | `VOICEPI_STT_BACKEND` | `whisper` | Value | Restart | Speech-to-text engine: whisper (native whisper.cpp) or openai (an API provider or the local Hviske CUDA service). |
 | `device` | `VOICEPI_DEVICE` | `auto` | Value | Restart | Compute device for local Whisper: auto selects a supported GPU backend; vulkan requests Vulkan. Local transcription requires a supported GPU with enough memory and never falls back to CPU. The legacy cpu value is still recognized but is rejected for local transcription. |
@@ -1094,23 +1092,6 @@ wd dictionary suggest-replacements benchmark\results.jsonl
 On Windows, the Settings UI exposes the same suggestion flow on the Dictionary
 tab. Pick a benchmark/history JSONL file, review the proposed replacements, and
 apply them to the configured dictionary when they look correct.
-
-### Read selected text aloud
-
-In **Settings > Shortcuts**, set a **Read-aloud shortcut**. Save an OpenAI API key
-or set `OPENAI_API_KEY`. Choose a voice and a dedicated shortcut such as
-`ctrl+shift+f8`. Save your changes. Leave the shortcut blank to disable the feature.
-
-With the desktop app open, select up to 3,000 characters in another application
-and press the shortcut. Playback uses the default audio output.
-Press the same shortcut again to stop playback. The voice is AI-generated.
-OpenAI receives the selected text and charges for audio generation. Stopping
-playback cannot recall text already sent. Local-only mode blocks the request.
-The shortcut uses OpenAI even if you dictate with another provider.
-
-The selected application must expose its selection through Windows UI Automation
-or Linux AT-SPI. The app does not read old clipboard contents as a substitute.
-On Wayland, the global shortcut requires access to keyboard input devices.
 
 ### Benchmark corpus
 
