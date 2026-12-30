@@ -1,4 +1,4 @@
-//! Inline ✓/✗/testing indicator shown next to the "Test post API" / "Test
+//! Inline ✓/✗/testing indicator shown next to the "Test connection" / "Test
 //! cloud API" buttons (closes #263). The API-test result already lands in the
 //! bottom status bar via `post_api_key_status` / `stt_api_key_status` (set by
 //! `set_api_check_status` in `tasks.rs`), but that is easy to miss — this puts

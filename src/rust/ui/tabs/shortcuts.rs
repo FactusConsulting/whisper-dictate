@@ -198,7 +198,7 @@ impl WhisperDictateApp {
             windows_shortcut_row(
                 ui,
                 palette,
-                "Copy last shortcut",
+                "Copy the latest text",
                 &mut settings.copy_last_hotkey,
                 "Optional Windows shortcut, such as ctrl+shift+f8. Copies the most recent local-history transcript without starting dictation. Leave blank to disable; restart the runtime after changing it.",
                 |shortcut| validate_copy_last_hotkey(shortcut, &settings.key, &settings.paste_last_hotkey),
@@ -208,7 +208,7 @@ impl WhisperDictateApp {
             windows_shortcut_row(
                 ui,
                 palette,
-                "Paste last shortcut",
+                "Insert the latest text",
                 &mut settings.paste_last_hotkey,
                 "Optional Windows shortcut, such as ctrl+shift+f9. Re-injects the most recent local-history transcript into the focused window, including transcripts whose original injection failed. Leave blank to disable; restart the runtime after changing it.",
                 |shortcut| validate_paste_last_hotkey(shortcut, &settings.key, &settings.copy_last_hotkey),
@@ -218,7 +218,7 @@ impl WhisperDictateApp {
             windows_shortcut_row(
                 ui,
                 palette,
-                "Cycle mode shortcut",
+                "Next way to rewrite",
                 &mut settings.cycle_mode_hotkey,
                 "Optional Windows shortcut, such as ctrl+shift+f10. Rotates the post-processing mode through raw, clean, prompt, terminal, slack, email, and bullets, saves it, and reports the new mode on the runtime log. Leave blank to disable; restart the runtime after changing it.",
                 |shortcut| validate_mode_hotkey(shortcut, &settings.key, "cycle mode"),
@@ -228,7 +228,7 @@ impl WhisperDictateApp {
             windows_shortcut_row(
                 ui,
                 palette,
-                "Raw mode shortcut",
+                "Turn rewriting off",
                 &mut settings.raw_mode_hotkey,
                 "Optional Windows shortcut, such as ctrl+shift+f11. Switches the post-processing mode to raw, saves it, and reports the change on the runtime log. Leave blank to disable; restart the runtime after changing it.",
                 |shortcut| validate_mode_hotkey(shortcut, &settings.key, "raw mode"),
@@ -238,7 +238,7 @@ impl WhisperDictateApp {
             windows_shortcut_row(
                 ui,
                 palette,
-                "Clean mode shortcut",
+                "Turn on Clean up",
                 &mut settings.clean_mode_hotkey,
                 "Optional Windows shortcut, such as ctrl+shift+f6. Switches the post-processing mode to clean, saves it, and reports the change on the runtime log. Leave blank to disable; restart the runtime after changing it.",
                 |shortcut| validate_mode_hotkey(shortcut, &settings.key, "clean mode"),

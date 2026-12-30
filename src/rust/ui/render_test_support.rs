@@ -211,8 +211,8 @@ mod self_test {
         let texts = rendered_texts_for_tab(&mut app, Tab::Output);
 
         assert!(
-            contains_text(&texts, "Inject mode"),
-            "expected 'Inject mode' among rendered texts, got: {texts:?}"
+            contains_text(&texts, "Insert text by"),
+            "expected 'Insert text by' among rendered texts, got: {texts:?}"
         );
     }
 }

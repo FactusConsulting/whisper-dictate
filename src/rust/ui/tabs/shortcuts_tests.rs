@@ -23,7 +23,7 @@ fn shortcuts_are_on_their_own_page_in_both_modes() {
             ("Capture shortcut", true),
             ("Test shortcut", true),
             ("Press to start, press to stop", advanced),
-            ("Paste last shortcut", advanced && cfg!(windows)),
+            ("Insert the latest text", advanced && cfg!(windows)),
         ] {
             assert_eq!(
                 contains_text(&texts, label),

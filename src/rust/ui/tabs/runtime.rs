@@ -115,6 +115,7 @@ impl WhisperDictateApp {
         let Some(message) = self.hotkey_conflict.as_deref() else {
             return;
         };
+        let message = tr_text(ui, message);
         ui.add_space(8.0);
         egui::Frame::default()
             .fill(palette.surface_active_bg)
@@ -309,17 +310,16 @@ impl WhisperDictateApp {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                metric_box(ui, "STT", self.runtime_log_cache.latest_stt(), palette).on_hover_text(
-                    tr(
+                metric_box(ui, "Speech", self.runtime_log_cache.latest_stt(), palette)
+                    .on_hover_text(tr(
                         ui,
                         "Last dictation: dur = how long you spoke, \
                      compute = transcription time, \
                      rtf = compute/duration (below 1.0 means faster than real time).",
-                    ),
-                );
+                    ));
                 metric_box(
                     ui,
-                    "Inject",
+                    "Insert",
                     self.runtime_log_cache.latest_injection(),
                     palette,
                 )

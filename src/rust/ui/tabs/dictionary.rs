@@ -4,7 +4,7 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn dictionary_tab(&mut self, ui: &mut egui::Ui) {
         ui.heading(tr(ui, "Dictionary"));
         ui.horizontal(|ui| {
-            if ui.button(tr(ui, "Ensure file")).clicked() {
+            if ui.button(tr(ui, "Create file")).clicked() {
                 self.ensure_dictionary();
             }
             if ui.button(tr(ui, "Open")).clicked() {
@@ -19,9 +19,9 @@ impl WhisperDictateApp {
             .show(ui, |ui| {
                 checkbox_help(
                     ui,
-                    "Dictionary enabled",
+                    "Use the dictionary",
                     &mut self.settings.dictionary_enabled,
-                    "Enable prompt-term injection and replacement cleanup from the dictionary.",
+                    "Uses the words in the dictionary to improve recognition, and makes its replacements in the text.",
                 );
                 if !self.settings.dictionary_enabled {
                     return;
@@ -29,9 +29,9 @@ impl WhisperDictateApp {
                 let dictionary_before = self.settings.dictionary.clone();
                 text_help(
                     ui,
-                    "Dictionary path",
+                    "Dictionary file",
                     &mut self.settings.dictionary,
-                    "JSON dictionary used for prompt terms and deterministic replacements.",
+                    "JSON file with words and fixed replacements.",
                 );
                 let dictionary_after = self.settings.dictionary.clone();
                 self.record_nullable_text_edit(
@@ -43,22 +43,22 @@ impl WhisperDictateApp {
                     ui,
                     &language,
                     "dictionary_max_terms",
-                    "Max prompt terms",
+                    "Most words to send",
                     &mut self.settings.dictionary_max_terms,
-                    "Maximum number of dictionary terms included in the model prompt.",
+                    "How many words from the dictionary are sent to the model at most.",
                 );
                 numeric_help(
                     ui,
                     &language,
                     "dictionary_prompt_chars",
-                    "Prompt char cap",
+                    "Most characters to send",
                     &mut self.settings.dictionary_prompt_chars,
-                    "Maximum characters used by dictionary prompt terms to avoid over-steering the model.",
+                    "How many characters the words may take up, so they do not affect the model too much.",
                 );
             });
         self.initial_prompt_field(ui);
         if !self.dictionary_preview.is_empty() {
-            ui.label(tr(ui, "Prompt preview"));
+            ui.label(tr(ui, "What is sent to the model"));
             ui.add(
                 egui::TextEdit::multiline(&mut self.dictionary_preview)
                     .font(egui::TextStyle::Monospace)

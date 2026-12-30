@@ -310,7 +310,7 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             // coupling rule as `stt_base_url` ↔ `stt_provider` above, and for
             // the same reason: resetting the visible processor back to `none`
             // while leaving a stale provider's endpoint/model behind produces
-            // a silently mismatched pair that "Test post API" would then send
+            // a silently mismatched pair that "Test connection" would then send
             // the new provider's key to. Now that the Post tab is shown in
             // Simple mode this branch is genuinely reached with
             // `mode == Simple`, where only `post_processor`/`post_mode` are

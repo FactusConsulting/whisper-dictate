@@ -35,13 +35,13 @@ fn app_in_mode(mode: SettingsMode, post_processor: &str) -> WhisperDictateApp {
 
 /// Advanced-only Post rows, by their rendered label.
 const ADVANCED_ONLY_POST_ROWS: &[&str] = &[
-    "Post model",
-    "Post base URL",
-    "Post timeout ms",
-    "Post max input chars",
-    "Post max output chars",
-    "Cloud redaction",
-    "Redaction terms",
+    "Model",
+    "Server address (URL)",
+    "Longest wait for a reply (ms)",
+    "Longest text to send",
+    "Longest text to accept",
+    "Hide sensitive text",
+    "Words to hide",
 ];
 
 #[test]
@@ -68,7 +68,7 @@ fn advanced_mode_still_renders_every_post_row() {
     let mut app = app_in_mode(SettingsMode::Advanced, "groq");
     assert!(!contains_text(
         &rendered_texts_for_tab(&mut app, Tab::Post),
-        "Redaction terms"
+        "Words to hide"
     ));
     app.settings.post_redact = true;
 
@@ -90,8 +90,8 @@ fn local_post_processor_hides_cloud_redaction() {
 
     let texts = rendered_texts_for_tab(&mut app, Tab::Post);
 
-    assert!(contains_text(&texts, "Post base URL"));
-    for hidden in ["Cloud redaction", "Redaction terms"] {
+    assert!(contains_text(&texts, "Server address (URL)"));
+    for hidden in ["Hide sensitive text", "Words to hide"] {
         assert!(!contains_text(&texts, hidden), "'{hidden}' is cloud-only");
     }
 }
@@ -107,7 +107,7 @@ fn off_hides_every_other_row_in_both_modes_and_keeps_the_provider() {
 
             assert!(contains_text(&texts, "Rewrite text"));
             assert!(!texts.contains("Provider"));
-            for hidden in ADVANCED_ONLY_POST_ROWS.iter().chain(&["Post API key"]) {
+            for hidden in ADVANCED_ONLY_POST_ROWS.iter().chain(&["API key"]) {
                 assert!(!contains_text(&texts, hidden), "'{hidden}' while off");
             }
             assert_eq!(app.settings.post_processor, "groq");
@@ -122,7 +122,7 @@ fn turning_it_on_asks_for_a_provider_instead_of_choosing_one() {
     let texts = rendered_texts_for_tab(&mut app, Tab::Post);
 
     assert!(contains_text(&texts, "your text is inserted unchanged"));
-    assert!(!contains_text(&texts, "Post model"));
+    assert!(!contains_text(&texts, "Model"));
     assert_eq!(app.settings.post_processor, "none");
 }
 
@@ -146,7 +146,7 @@ fn every_configured_mode_has_a_label() {
 fn simple_mode_shows_the_post_api_key_block_only_for_a_cloud_processor() {
     let mut cloud = app_in_mode(SettingsMode::Simple, "groq");
     let cloud_texts = rendered_texts_for_tab(&mut cloud, Tab::Post);
-    for expected in ["Post API key", "Save post API key", "Test post API"] {
+    for expected in ["API key", "Save API key", "Test connection"] {
         assert!(
             contains_text(&cloud_texts, expected),
             "'{expected}' must be reachable in Simple mode, got: {cloud_texts:?}"
@@ -156,7 +156,7 @@ fn simple_mode_shows_the_post_api_key_block_only_for_a_cloud_processor() {
     let mut local = app_in_mode(SettingsMode::Simple, "ollama");
     let local_texts = rendered_texts_for_tab(&mut local, Tab::Post);
     assert!(
-        !contains_text(&local_texts, "Post API key"),
+        !contains_text(&local_texts, "API key"),
         "a local processor needs no key block, got: {local_texts:?}"
     );
 }
@@ -169,7 +169,7 @@ fn simple_mode_shows_the_post_api_key_block_only_for_a_cloud_processor() {
 /// before `apply_post_provider_change` called `normalize_postprocessor_settings`,
 /// `post_base_url` (an Advanced-only, hence HIDDEN in Simple, row) stayed on
 /// the OLD provider until an explicit Save, so a key pasted for the NEW
-/// provider and sent via "Test post API" (or "Save post API key", both in
+/// provider and sent via "Test connection" (or "Save API key", both in
 /// the Simple-visible block) went straight to the STALE endpoint — e.g. a
 /// Groq key posted to `api.openai.com`. Mirrors
 /// `settings_reset_tests::cloud_api_check_after_simple_reset_targets_the_reset_providers_endpoint`,

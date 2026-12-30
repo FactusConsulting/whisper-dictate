@@ -22,13 +22,13 @@ fn simple_mode_renders_only_inject_mode() {
     let mut app = app_in_mode(SettingsMode::Simple);
     let texts = rendered_texts_for_tab(&mut app, Tab::Output);
 
-    assert!(contains_text(&texts, "Inject mode"));
+    assert!(contains_text(&texts, "Insert text by"));
     for hidden in [
-        "Format commands",
-        "Command hook",
-        "History enabled",
-        "History JSONL",
-        "History retained rows",
+        "Spoken punctuation",
+        "Run a command",
+        "Save history",
+        "History file",
+        "Dictations to keep",
         "Preview history",
         "Open history",
     ] {
@@ -45,12 +45,12 @@ fn advanced_mode_renders_every_output_row() {
     let texts = rendered_texts_for_tab(&mut app, Tab::Output);
 
     for visible in [
-        "Inject mode",
-        "Format commands",
-        "Command hook",
-        "History enabled",
-        "History JSONL",
-        "History retained rows",
+        "Insert text by",
+        "Spoken punctuation",
+        "Run a command",
+        "Save history",
+        "History file",
+        "Dictations to keep",
         "Preview history",
         "Open history",
     ] {
@@ -67,9 +67,9 @@ fn dependent_output_rows_appear_only_while_they_apply() {
     app.settings.history_enabled = false;
     let texts = rendered_texts_for_tab(&mut app, Tab::Output);
     for hidden in [
-        "Command hook timeout",
-        "History JSONL",
-        "History retained rows",
+        "Longest time for the command",
+        "History file",
+        "Dictations to keep",
     ] {
         assert!(!contains_text(&texts, hidden), "'{hidden}' does not apply");
     }
@@ -78,7 +78,7 @@ fn dependent_output_rows_appear_only_while_they_apply() {
 
     app.settings.command_hook = "notify".to_owned();
     let texts = rendered_texts_for_tab(&mut app, Tab::Output);
-    assert!(contains_text(&texts, "Command hook timeout"));
+    assert!(contains_text(&texts, "Longest time for the command"));
 }
 
 #[test]
@@ -88,8 +88,12 @@ fn dictionary_and_ducking_details_need_their_switch() {
         app.settings.dictionary_enabled = on;
         app.settings.audio_ducking = on;
         let texts = rendered_texts_for_tab(&mut app, Tab::Dictionary);
-        assert!(contains_text(&texts, "Dictionary enabled"));
-        for label in ["Dictionary path", "Max prompt terms", "Prompt char cap"] {
+        assert!(contains_text(&texts, "Use the dictionary"));
+        for label in [
+            "Dictionary file",
+            "Most words to send",
+            "Most characters to send",
+        ] {
             assert_eq!(contains_text(&texts, label), on, "{label}");
         }
         let texts = rendered_texts_for_tab(&mut app, Tab::Quality);

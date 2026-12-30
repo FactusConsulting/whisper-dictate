@@ -128,7 +128,7 @@ pub(in crate::ui) fn local_only_blocks_cloud_note_text(ambient_env_override: boo
          restart, to disable it."
     } else {
         "Local-only mode blocks cloud speech recognition. Switch to Advanced (top of the \
-         sidebar), then System → Integration, to disable it."
+         sidebar), then System > Integration, to disable it."
     }
 }
 

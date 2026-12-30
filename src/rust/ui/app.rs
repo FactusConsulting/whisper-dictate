@@ -379,7 +379,15 @@ impl WhisperDictateApp {
     /// the moment one succeeds, so mirroring it keeps the banner honest
     /// across restarts without a second lifecycle to get wrong.
     pub(in crate::ui) fn refresh_hotkey_conflict(&mut self) {
-        self.hotkey_conflict = crate::hotkey::ptt_lock::report::current().map(|c| c.message());
+        self.hotkey_conflict = crate::hotkey::ptt_lock::report::current().map(|conflict| {
+            // The full reason is in the runtime log.
+            let process = conflict
+                .holder_pid()
+                .map_or_else(|| "?".to_owned(), |pid| pid.to_string());
+            format!(
+                "Another WhisperDictate is running (process {process}) and has the dictation shortcut. Close it, then press Start again."
+            )
+        });
     }
 
     pub(in crate::ui) fn append_runtime_log(&mut self, line: impl AsRef<str>) {

@@ -36,7 +36,9 @@ impl WhisperDictateApp {
                     self.device_error = None;
                     self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
                     self.last_runtime_error_from_runtime = true;
-                    self.last_runtime_error = Some(message.clone());
+                    // The banner says it in plain words.
+                    self.last_runtime_error =
+                        (!message.contains("ptt-ownership")).then(|| message.clone());
                     self.append_runtime_log(format!("[ui] runtime error: {message}"));
                 }
             }

@@ -401,12 +401,10 @@ fn a_refused_push_to_talk_registration_raises_the_hotkey_banner() {
         .hotkey_conflict
         .clone()
         .expect("a refused registration must raise the banner");
-    // The banner is the ONLY place a GUI user learns why the hotkey stopped
-    // working, so it has to carry the whole story: which pid to quit, and
-    // what the refusal prevented.
-    assert!(banner.contains("pid 12345"), "{banner}");
-    assert!(banner.contains("f9"), "{banner}");
-    assert!(banner.contains("interleaving"), "{banner}");
+    // It says which process to close; the log has the full story.
+    assert!(banner.contains("process 12345"), "{banner}");
+    assert!(banner.contains("Close it"), "{banner}");
+    assert!(!banner.contains("REFUSED"), "{banner}");
 
     crate::hotkey::ptt_lock::report::clear();
 }
