@@ -3,10 +3,13 @@
 //! runtime-log append primitives.
 
 mod model_policy;
+mod model_wait;
 mod polling;
 mod runtime_lifecycle;
 mod view;
 mod worker_events;
+
+pub(in crate::ui) use model_wait::WaitingStart;
 
 use super::*;
 use crate::runtime::{default_worker_command, RuntimeEvent, WorkerCommand, WorkerEvent};
@@ -134,6 +137,7 @@ impl WhisperDictateApp {
         // applied (in poll_background_task), launch the next item once the small
         // inter-clip gap elapses. Cheap no-op when no batch is active.
         self.poll_corpus_batch();
+        self.poll_waiting_start();
         self.ensure_audio_devices_loaded();
         self.poll_update_check();
         self.poll_update_install(ctx, &SystemUpdateLauncher);

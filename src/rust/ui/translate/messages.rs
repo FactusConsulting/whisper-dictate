@@ -149,4 +149,5 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("native microphone listing is unavailable in this reduced build; rebuild with --features audio-capture", "mikrofoner kan ikke vises i denne udgave af appen; den er bygget uden audio-capture"),
     ("Captured {chord}. Confirm it on the Shortcuts page before saving.", "Optaget: {chord}. Bekræft den på siden Genveje, før du gemmer."),
     ("Shortcut capture cancelled because you left the Shortcuts page.", "Optagelsen af genvejen blev annulleret, fordi du forlod siden Genveje."),
+    ("Checking the model. Dictation starts when that is done.", "Kontrollerer modellen. Diktering starter, når det er færdigt."),
 ];

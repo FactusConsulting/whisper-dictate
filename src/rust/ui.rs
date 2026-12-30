@@ -585,6 +585,8 @@ struct WhisperDictateApp {
     /// the first painted frame, whatever the outcome — so a failed auto-start
     /// can never retry (#894). Session-only; never persisted.
     autostart_stage: AutostartStage,
+    /// A start that waits for the background check of the local model.
+    waiting_start: Option<app::WaitingStart>,
 }
 
 impl Default for WhisperDictateApp {
@@ -718,6 +720,7 @@ impl Default for WhisperDictateApp {
             whisper_model_downloads: whisper_models_state::WhisperModelDownloads::new(),
             hotkey_capture: HotkeyCaptureState::default(),
             autostart_stage: AutostartStage::default(),
+            waiting_start: None,
         }
     }
 }

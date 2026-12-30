@@ -422,12 +422,9 @@ impl WhisperDictateApp {
     }
 
     pub(in crate::ui) fn global_controls(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
-        let is_stopped = self.runtime_state == RuntimeState::Stopped;
-        let is_active = !is_stopped;
-
         if ui
             .add_enabled(
-                is_active,
+                self.can_stop(),
                 egui::Button::new(
                     icon_text(
                         icons::ICON_STOP.codepoint,

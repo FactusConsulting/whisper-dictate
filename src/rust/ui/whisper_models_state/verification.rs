@@ -39,40 +39,10 @@ impl WhisperModelDownloads {
         }
     }
 
-    /// Return a cached verification result without starting a checksum.
-    /// Runtime startup uses this to avoid hashing the selected model twice.
-    pub fn cached_availability(
-        &self,
-        entry: &'static crate::whisper::model_manager::ModelEntry,
-    ) -> Option<ModelAvailability> {
-        let (mtime, len) = model_metadata(entry)?;
-        let inner = self.inner.lock().ok()?;
-        if inner.verify_running.contains(entry.name) {
-            return Some(ModelAvailability::Checking);
-        }
-        let cached = inner.verify_cache.get(entry.name)?;
-        if cached.verdict == VerificationVerdict::RetryableError
-            && cached.checked_at.elapsed() >= FAILED_VERIFICATION_RETRY_AFTER
-        {
-            return None;
-        }
-        if matches!(
-            cached.verdict,
-            VerificationVerdict::Mismatch | VerificationVerdict::MismatchFinal
-        ) && cached.checked_at.elapsed() >= FAILED_VERIFICATION_RETRY_AFTER
-            && model_fingerprint(entry) != cached.fingerprint
-        {
-            return None;
-        }
-        (cached.mtime == mtime && cached.len == len).then_some({
-            match cached.verdict {
-                VerificationVerdict::Verified => ModelAvailability::Available,
-                VerificationVerdict::Mismatch
-                | VerificationVerdict::MismatchFinal
-                | VerificationVerdict::MismatchRetryPending
-                | VerificationVerdict::RetryableError => ModelAvailability::Missing,
-            }
-        })
+    /// Keep `name` in the "being checked" state.
+    #[cfg(test)]
+    pub(in crate::ui) fn hold_check_for_tests(&self, name: &'static str) {
+        self.inner.lock().unwrap().verify_running.insert(name);
     }
 
     pub(super) fn clear_verification(&self, name: &'static str) {

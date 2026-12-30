@@ -90,7 +90,10 @@ impl WhisperDictateApp {
         let missing_cloud_key = self
             .cloud_stt_missing_api_key()
             .then(|| self.cloud_stt_missing_api_key_message());
-        let local_model_warning = self.runtime_whisper_model_warning();
+        // `start_runtime` waits for a check that is still running.
+        let local_model_warning = (!self.runtime_model_check_pending())
+            .then(|| self.runtime_whisper_model_warning())
+            .flatten();
         if let Some(reason) =
             autostart_skip_reason(missing_cloud_key.as_deref(), local_model_warning.as_deref())
         {
