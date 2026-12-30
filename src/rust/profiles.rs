@@ -21,6 +21,9 @@ pub fn match_profile(profiles: &Value, title: Option<&str>, process: Option<&str
         let Some(profile_object) = profile.as_object() else {
             continue;
         };
+        if is_switched_off(profile_object) {
+            continue;
+        }
         let Some(match_object) = profile_object.get("match").and_then(Value::as_object) else {
             continue;
         };
@@ -58,6 +61,11 @@ pub fn match_profile(profiles: &Value, title: Option<&str>, process: Option<&str
         name: None,
         settings: BTreeMap::new(),
     }
+}
+
+/// `"enabled": false` keeps a profile without using it.
+pub(crate) fn is_switched_off(profile: &serde_json::Map<String, Value>) -> bool {
+    profile.get("enabled") == Some(&Value::Bool(false))
 }
 
 fn contains_any(haystack: Option<&str>, needles: Option<&Value>) -> bool {
@@ -129,6 +137,19 @@ mod tests {
         assert_eq!(matched.name.as_deref(), Some("Claude terminal"));
         assert_eq!(matched.settings["inject_mode"], "paste");
         assert_eq!(matched.settings["lang"], "en");
+    }
+
+    #[test]
+    fn a_switched_off_profile_is_skipped() {
+        let mut profiles = serde_json::json!([
+            {"name": "off", "enabled": false, "match": {"title": "Editor"}},
+            {"name": "next", "enabled": true, "match": {"title": "Editor"}}
+        ]);
+        let matched = match_profile(&profiles, Some("Editor"), None);
+        assert_eq!(matched.name.as_deref(), Some("next"));
+        profiles[0].as_object_mut().unwrap().remove("enabled");
+        let matched = match_profile(&profiles, Some("Editor"), None);
+        assert_eq!(matched.name.as_deref(), Some("off"));
     }
 
     #[test]

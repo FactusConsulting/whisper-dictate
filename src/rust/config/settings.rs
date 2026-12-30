@@ -233,7 +233,7 @@ impl Default for AppSettings {
 pub(crate) fn default_profiles_json() -> String {
     serde_json::to_string_pretty(&serde_json::json!([
         {
-            "name": "Example: per-app overrides (edit the match + settings, or delete me)",
+            "name": "Example (change or remove it)",
             "match": { "process": ["ExampleApp.exe"], "title": ["Example Window"] },
             "settings": { "lang": "en", "inject_mode": "paste", "post_mode": "prompt" }
         }

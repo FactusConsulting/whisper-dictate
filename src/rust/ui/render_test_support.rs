@@ -94,6 +94,83 @@ pub(super) fn painted_texts_after_frames(
     texts
 }
 
+/// Render `app` and click the text that ends with `label`.
+pub(super) fn click_text(app: &mut WhisperDictateApp, label: &str) {
+    let found = texts_ending_with(app, label);
+    click_at(app, found.first(), label);
+}
+
+/// Like [`click_text`], for the last of several equal texts.
+pub(super) fn click_last_text(app: &mut WhisperDictateApp, label: &str) {
+    let found = texts_ending_with(app, label);
+    click_at(app, found.last(), label);
+}
+
+const CLICK_SCREEN: egui::Vec2 = egui::vec2(1400.0, 1500.0);
+
+fn texts_ending_with(app: &mut WhisperDictateApp, label: &str) -> Vec<egui::Pos2> {
+    painted_texts_after_frames(app, CLICK_SCREEN, 2)
+        .into_iter()
+        .filter(|painted| painted.text.ends_with(label))
+        .map(|painted| painted.rect.center())
+        .collect()
+}
+
+fn click_at(app: &mut WhisperDictateApp, at: Option<&egui::Pos2>, label: &str) {
+    let at = *at.unwrap_or_else(|| panic!("{label} is not shown"));
+    run_events(app, clicks_at(at));
+}
+
+/// Click the text that ends with `label` and type `text` after it.
+pub(super) fn type_after_text(app: &mut WhisperDictateApp, label: &str, text: &str) {
+    let at = *texts_ending_with(app, label)
+        .first()
+        .unwrap_or_else(|| panic!("{label} is not shown"));
+    let mut frames = clicks_at(at);
+    frames.push(vec![egui::Event::Key {
+        key: egui::Key::End,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    }]);
+    frames.extend(
+        text.chars()
+            .map(|letter| vec![egui::Event::Text(letter.to_string())]),
+    );
+    run_events(app, frames);
+}
+
+fn clicks_at(at: egui::Pos2) -> Vec<Vec<egui::Event>> {
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    vec![
+        vec![],
+        vec![egui::Event::PointerMoved(at)],
+        vec![press(true)],
+        vec![press(false)],
+    ]
+}
+
+/// One frame per list of events, on the same context.
+fn run_events(app: &mut WhisperDictateApp, frames: Vec<Vec<egui::Event>>) {
+    let ctx = egui::Context::default();
+    let mut frame = eframe::Frame::_new_kittest();
+    for events in frames {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, CLICK_SCREEN)),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        output.textures_delta.clear();
+    }
+}
+
 /// Run one headless pass over a `Ui` that is exactly `size` big and return the
 /// rect `add_contents` actually occupied (`Ui::min_rect`).
 ///

@@ -1151,11 +1151,20 @@ changing the global config: when the focused window matches a profile, that
 profile's `settings` are layered on top of your base config for that utterance,
 then drop away when you switch to another window.
 
-**Getting started:** open the **Profiles** tab in the app — it ships with one
-inert example profile showing the structure. Edit its `match` to point at a real
-app (and tweak the `settings`), then **Save**. The active profile is logged as
-`[profile] active: …` and included in metrics/history events, so you can confirm
-it fired.
+**Getting started:** open the **Profiles** page (Advanced), choose **Add a profile**,
+and fill in part of the program's name or the window's title. On Windows, **Choose from open
+programs** fills in the program for you. Then choose the language, how text is inserted, or
+how it is rewritten. **Use the normal setting** leaves a setting as it is elsewhere. Then
+**Save**.
+
+- The first profile that fits is used. Move a profile up to have it tried earlier.
+- Clear **On** to keep a profile without using it.
+- A profile without a program and a title is used everywhere.
+- The profile used for the last dictation is marked. It is also logged as
+  `[profile] active: …` and included in metrics and history events.
+
+**Edit as JSON** shows the profiles as they are stored, for settings and rules the form does
+not have. The form keeps those, and lists the settings under **Also changes**.
 
 Profiles live in `%APPDATA%\WhisperDictate\config.json` on Windows or
 `${XDG_CONFIG_HOME:-~/.config}/whisper-dictate/config.json` elsewhere:
@@ -1188,16 +1197,10 @@ Profiles live in `%APPDATA%\WhisperDictate\config.json` on Windows or
 string or a list of strings. The first matching profile wins. Active profile is
 printed as `[profile] active: ...` and included in metrics/history events.
 
-**Picking a target window without hand-typing:** in the Profiles tab, click
-**List open windows** to fetch the live list of visible windows from the running
-OS. The picker shows each window as `process — title`; clicking **Insert**
-appends a ready-to-use profile object (pre-filled `match.process` and
-`match.title`) to the Profiles JSON above. Edit the `settings` block and
-**Save**. Window enumeration is **Windows only** for now — Wayland cannot
-enumerate windows without a compositor extension, and X11 support is deferred.
-On non-Windows platforms the button reports the limitation in the runtime log
-and leaves the JSON untouched. The same enumeration is also available from the
-command line:
+A profile with `"enabled": false` is skipped.
+
+Listing open programs is **Windows only**: Wayland does not let apps list windows, and X11
+is not supported yet. The same list is available from the command line:
 
 ```powershell
 wd list-windows

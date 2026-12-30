@@ -25,7 +25,7 @@ impl OnlineChoice {
     }
 }
 
-const LANGUAGES: &[(&str, &str)] = &[
+pub(super) const LANGUAGES: &[(&str, &str)] = &[
     ("", "Auto"),
     ("da", "Danish"),
     ("en", "English"),

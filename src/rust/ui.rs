@@ -587,6 +587,8 @@ struct WhisperDictateApp {
     autostart_stage: AutostartStage,
     /// This month's minutes per speech engine; refreshed after each dictation.
     usage: crate::usage::Month,
+    /// Show the JSON editor on the Profiles page instead of the form.
+    profiles_as_json: bool,
     /// A start that waits for the background check of the local model.
     waiting_start: Option<app::WaitingStart>,
 }
@@ -723,6 +725,7 @@ impl Default for WhisperDictateApp {
             hotkey_capture: HotkeyCaptureState::default(),
             autostart_stage: AutostartStage::default(),
             waiting_start: None,
+            profiles_as_json: false,
             usage: crate::usage::this_month(&crate::usage::default_path()),
         }
     }
