@@ -240,6 +240,9 @@ impl WhisperDictateApp {
             self.active_target_id =
                 worker_event_string(&event.payload, "target_id").unwrap_or_default();
         }
+        if matches!(state, "ready" | "cancelled") {
+            self.usage = crate::usage::this_month(&crate::usage::default_path());
+        }
         match state {
             "ready" if !self.last_injection_failed => {
                 self.last_runtime_error_from_runtime = false;

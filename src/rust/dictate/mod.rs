@@ -87,6 +87,8 @@ pub use provenance::{
     STT_IMPL_CLOUD_GROQ, STT_IMPL_CLOUD_OPENAI, STT_IMPL_WHISPER_CPP,
 };
 pub(crate) use session::path_util::expand_user;
+#[cfg(native_session)]
+pub(crate) use session::UsageMeter;
 pub use session::{
     build_preview_status, history_sink_from_settings, metrics_sink_from_settings,
     stderr_preview_sink, DictateSession, HistorySink, InjectBackend, InjectError, JsonlHistorySink,

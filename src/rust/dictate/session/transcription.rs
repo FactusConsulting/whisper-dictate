@@ -50,6 +50,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         buf: &[f32],
         recording_s: &Value,
     ) -> Result<TranscriptDecision, SessionError> {
+        self.meter_submitted(buf.len());
         let mut result = match self.transcribe.transcribe(buf, SR) {
             Ok(result) => result,
             Err(err) => {

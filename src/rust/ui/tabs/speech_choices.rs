@@ -68,6 +68,7 @@ impl WhisperDictateApp {
                 SettingsMode::Simple => self.simple_speech_choices(ui, available, blocked),
                 SettingsMode::Advanced => self.advanced_speech_choices(ui, available),
             };
+            self.usage_row(ui);
         });
         if let Some(choice) = pending {
             ui.ctx()

@@ -226,4 +226,12 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Focus-aware shortcut verification is unavailable in this desktop session.", "Genvejen kan ikke testes i begge vinduer på dette skrivebord."),
     ("Other shortcuts", "Andre genveje"),
     ("Shortcut syntax is valid", "Genvejen kan bruges"),
+    ("Used this month", "Brugt denne måned"),
+    ("{minutes} min with OpenAI – Live", "{minutes} min med OpenAI – live"),
+    ("{minutes} min with OpenAI", "{minutes} min med OpenAI"),
+    ("{minutes} min with Groq", "{minutes} min med Groq"),
+    ("{minutes} min with your own server", "{minutes} min med din egen server"),
+    ("{minutes} min on this computer", "{minutes} min på denne computer"),
+    ("See the exact usage at OpenAI", "Se det præcise forbrug hos OpenAI"),
+    ("How long your recordings were this month (UTC), per speech engine. Cancelled recordings count for OpenAI – Live, because it receives them while you speak. Files, benchmarks and tests are not counted. The exact bill is with the provider.", "Hvor lange dine optagelser har været denne måned (UTC), fordelt på talemotor. Annullerede optagelser tæller med for OpenAI – live, fordi lyden sendes, mens du taler. Filer, benchmarks og test tæller ikke med. Den præcise regning findes hos udbyderen."),
 ];

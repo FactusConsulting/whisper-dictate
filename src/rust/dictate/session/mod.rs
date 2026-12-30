@@ -19,6 +19,7 @@ pub mod metrics_sink;
 pub(crate) mod path_util;
 pub mod preview;
 pub mod types;
+mod usage_meter;
 mod wire;
 
 #[cfg(test)]
@@ -68,6 +69,7 @@ pub use types::{
     SessionConfig, SessionError, SessionState, TranscribeBackend, TranscribeError,
     TranscribeResult, UtteranceOutcome, SR,
 };
+pub(crate) use usage_meter::UsageMeter;
 
 use crate::dictate::profile::{AppliedProfile, ProfileMatcher};
 use crate::platform::foreground_window::{ForegroundWindowProbe, WindowInfo};
@@ -205,6 +207,7 @@ pub struct DictateSession<T: TranscribeBackend, I: InjectBackend> {
     live_preview_samples: Option<Arc<AtomicUsize>>,
     /// Optional metrics-JSONL sink.
     metrics_sink: Option<Box<dyn MetricsSink + Send>>,
+    usage_meter: Option<UsageMeter>,
     /// Audio ducker driven at PTT press (start) / PTT release (stop / cancel).
     audio_ducker: Box<dyn crate::dictate::audio_ducking::AudioDucker + Send>,
     /// Run the configured command-hook on completed utterance payloads. Kept
@@ -253,6 +256,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
             live_preview_sink: None,
             live_preview_samples: None,
             metrics_sink: None,
+            usage_meter: None,
             audio_ducker: Box::new(crate::dictate::audio_ducking::NoOpAudioDucker),
             command_hook: false,
             command_hook_uses_owned_settings: false,

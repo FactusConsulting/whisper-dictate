@@ -585,6 +585,8 @@ struct WhisperDictateApp {
     /// the first painted frame, whatever the outcome — so a failed auto-start
     /// can never retry (#894). Session-only; never persisted.
     autostart_stage: AutostartStage,
+    /// This month's minutes per speech engine; refreshed after each dictation.
+    usage: crate::usage::Month,
     /// A start that waits for the background check of the local model.
     waiting_start: Option<app::WaitingStart>,
 }
@@ -721,6 +723,7 @@ impl Default for WhisperDictateApp {
             hotkey_capture: HotkeyCaptureState::default(),
             autostart_stage: AutostartStage::default(),
             waiting_start: None,
+            usage: crate::usage::this_month(&crate::usage::default_path()),
         }
     }
 }

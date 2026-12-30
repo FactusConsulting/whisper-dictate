@@ -172,6 +172,23 @@ fn parse_command_hook_timeout(raw: Option<&str>) -> u64 {
         .unwrap_or(2_000)
 }
 
+/// Adds the length of each recording to the monthly totals.
+fn usage_meter<L: crate::dictate::TranscribeBackend>(
+    backend: &ProductionTranscribeBackend<L>,
+    provider: &str,
+) -> crate::dictate::UsageMeter {
+    let (cloud, live) = match backend {
+        ProductionTranscribeBackend::Local(_) => (false, false),
+        ProductionTranscribeBackend::Cloud(api) => (true, api.is_live()),
+    };
+    let engine = crate::usage::engine_id(cloud, live, provider);
+    let path = crate::usage::default_path();
+    crate::dictate::UsageMeter::new(
+        live,
+        Box::new(move |seconds| crate::usage::record(&path, engine, seconds)),
+    )
+}
+
 /// The `(stt_impl, stt_accel)` pair the startup banner should report for
 /// the transcribe backend that was actually constructed.
 ///
@@ -306,6 +323,8 @@ pub(crate) fn make_real_session_with_activity_and_settings(
     let live_preview = matches!(&transcribe, ProductionTranscribeBackend::Cloud(api) if api.is_live())
         && preview_seconds_with(&lookup) > 0.0;
 
+    let usage_meter = usage_meter(&transcribe, runtime.stt_provider());
+
     // Inject backend reads VOICEPI_INJECT_MODE itself; the Print
     // variant short-circuits all OS calls. The Enigo variant
     // delegates to `EnigoInjectBackend::inject` which now owns
@@ -362,6 +381,7 @@ pub(crate) fn make_real_session_with_activity_and_settings(
         .with_optional_history_sink(crate::dictate::history_sink_from_app_settings(settings))
         // JSONL metrics sink.
         .with_optional_metrics_sink(crate::dictate::metrics_sink_from_app_settings(settings))
+        .with_usage_meter(usage_meter)
         // Live partial-transcription preview.
         .with_optional_preview_engine(preview_engine)
         // Audio ducking. `SystemAudioDucker::from_env`
