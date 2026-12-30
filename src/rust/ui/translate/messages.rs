@@ -85,7 +85,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Paste last shortcut is invalid: {error}", "Genvejen til at indsætte seneste tekst er ugyldig: {error}"),
     ("Mode shortcut is invalid: {error}", "Genvejen til omskrivning er ugyldig: {error}"),
     ("Profiles JSON is invalid: {error}", "Profilerne er ikke gyldig JSON: {error}"),
-    ("Cannot insert: profiles JSON is not a valid array — fix it first", "Kan ikke indsætte: profilerne er ikke en gyldig JSON-liste — ret dem først"),
     ("Saved settings: {path}", "Indstillingerne er gemt: {path}"),
     ("Save failed: {error}", "Kunne ikke gemme: {error}"),
     ("Reloaded config", "Indstillingerne er hentet igen"),

@@ -28,6 +28,7 @@ mod post;
 #[cfg(test)]
 #[path = "post_tests.rs"]
 mod post_tests;
+mod profile_form;
 mod profiles;
 mod quality;
 mod runtime;

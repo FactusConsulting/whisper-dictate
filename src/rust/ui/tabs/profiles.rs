@@ -1,284 +1,259 @@
+//! The Profiles page: a form per profile, with the JSON behind a button for
+//! settings and rules the form does not cover.
+
+use super::output::INSERT_OPTIONS;
+use super::profile_form as form;
+use super::speech_choices::LANGUAGES;
 use super::*;
+use egui_material_icons::icons;
+use serde_json::{Map, Value};
+
+type Profile = Map<String, Value>;
+
+/// Without "Auto", which a profile cannot store, and without the pair that
+/// only some OpenAI models accept.
+const LANGUAGES_OF_A_PROFILE: &[(&str, &str)] =
+    LANGUAGES.split_at(LANGUAGES.len() - 1).0.split_at(1).1;
+
+/// Changes to the list itself, applied after all profiles are drawn.
+enum ListEdit {
+    Remove(usize),
+    MoveUp(usize),
+}
 
 impl WhisperDictateApp {
     pub(in crate::ui) fn profiles_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading(tr(ui, "Profiles"));
         let palette = ui_palette(&self.settings.ui_theme);
-        ui.label(
-            egui::RichText::new(tr(
-                ui,
-                "Profiles override settings per target app. When the focused window's \
-                 title or process matches a profile, that profile's settings apply just \
-                 for that window — e.g. English + paste mode in your code editor, or a \
-                 different language in Slack — and revert when you switch away.",
-            ))
-            .color(palette.text_muted),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(tr(
-                ui,
-                "Format: a JSON array of objects, each with \"name\", a \"match\" on \
-                 \"title\"/\"process\" (a string or list; case-insensitive substring), and \
-                 \"settings\" (config keys to override). The first matching profile wins; \
-                 the active one is logged as \"[profile] active: …\". The starter entry \
-                 below is inert until you edit its match. Full reference: \
-                 docs/CONFIGURATION.md > Target profiles.",
-            ))
-            .color(palette.text_muted)
-            .text_style(egui::TextStyle::Small),
-        );
+        ui.heading(tr(ui, "Profiles"));
+        let intro = tr(ui, "Use other settings in some programs, for example English in your code editor. The first profile that fits the active window is used, so the order matters.");
+        ui.label(egui::RichText::new(intro).color(palette.text_muted));
+        ui.add_space(6.0);
+
+        let profiles = form::parse(&self.settings.profiles_json);
+        match profiles {
+            Some(profiles) if !self.profiles_as_json => {
+                self.profile_list(ui, palette, profiles);
+                ui.add_space(8.0);
+                if ui.button(tr(ui, "Edit as JSON")).clicked() {
+                    self.profiles_as_json = true;
+                }
+            }
+            profiles => self.profiles_json_editor(ui, palette, profiles.is_some()),
+        }
+    }
+
+    fn profile_list(&mut self, ui: &mut egui::Ui, palette: UiPalette, before: Vec<Profile>) {
+        let mut profiles = before.clone();
+        let mut edit = None;
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            ui.push_id(("profile", index), |ui| {
+                let in_use = self.active_profile.as_deref() == Some(form::name(profile).as_str());
+                edit = profile_card(ui, palette, index, profile, in_use).or(edit.take());
+            });
+            ui.add_space(6.0);
+        }
+        match edit {
+            Some(ListEdit::Remove(index)) => {
+                profiles.remove(index);
+            }
+            Some(ListEdit::MoveUp(index)) => profiles.swap(index - 1, index),
+            None => {}
+        }
+        if ui.button(tr(ui, "Add a profile")).clicked() {
+            profiles.push(form::new_profile(""));
+        }
         ui.add_space(8.0);
-        let show_profiles_help = label_with_help(
-            ui,
-            "Profiles JSON",
-            "Advanced JSON profile definitions. Save persists valid JSON profiles into the config file.",
-        );
-        inline_help(
-            ui,
-            show_profiles_help,
-            "Advanced JSON profile definitions. Save persists valid JSON profiles into the config file.",
-        );
+        self.program_picker(ui, palette, &mut profiles);
+        if profiles != before {
+            self.settings.profiles_json = form::to_json(&profiles);
+        }
+    }
+
+    /// Add a profile for a program that is open now. Windows only.
+    fn program_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        palette: UiPalette,
+        profiles: &mut Vec<Profile>,
+    ) {
+        if !cfg!(windows) {
+            return;
+        }
+        let idle = self.background_task.is_none();
+        let list = egui::Button::new(tr(ui, "Choose from open programs"));
+        if ui.add_enabled(idle, list).clicked() {
+            self.run_list_windows();
+        }
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .id_salt("window_picker_scroll")
+            .show(ui, |ui| {
+                for (title, process) in &self.window_options {
+                    if process.is_empty() {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.small_button(tr(ui, "Add")).clicked() {
+                            profiles.push(form::new_profile(process));
+                        }
+                        let text = format!("{process} — {}", compact_label(title, 60));
+                        ui.label(egui::RichText::new(text).color(palette.text_muted));
+                    });
+                }
+            });
+    }
+
+    fn profiles_json_editor(&mut self, ui: &mut egui::Ui, palette: UiPalette, valid: bool) {
+        if valid {
+            if ui.button(tr(ui, "Back to the form")).clicked() {
+                self.profiles_as_json = false;
+            }
+        } else {
+            let notice = tr(
+                ui,
+                "This is not a valid list of profiles. Correct it to get the form back.",
+            );
+            ui.colored_label(palette.warn_text, notice);
+        }
+        let hint = tr(ui, "Each profile has a \"name\", a \"match\" on \"process\" and \"title\" (part of the name is enough), and the \"settings\" to change. All details are in docs/CONFIGURATION.md, under Target profiles.");
+        ui.label(egui::RichText::new(hint).color(palette.text_muted));
+        ui.add_space(4.0);
         ui.add(
             egui::TextEdit::multiline(&mut self.settings.profiles_json)
                 .font(egui::TextStyle::Monospace)
                 .desired_rows(14)
                 .desired_width(f32::INFINITY),
         );
-
-        ui.add_space(8.0);
-        self.profiles_window_picker(ui, palette);
-    }
-
-    fn profiles_window_picker(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
-        ui.separator();
-        ui.add_space(4.0);
-        ui.label(
-            egui::RichText::new(tr(ui, "Pick target window"))
-                .strong()
-                .color(palette.text_muted)
-                .text_style(egui::TextStyle::Small),
-        );
-        ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new(tr(
-                ui,
-                "List open windows and insert a profile entry for the one you want to target. \
-                 Windows only — window enumeration is not available on Linux or macOS.",
-            ))
-            .color(palette.text_muted)
-            .text_style(egui::TextStyle::Small),
-        );
-        ui.add_space(4.0);
-
-        if ui
-            .add_enabled(
-                self.background_task.is_none(),
-                egui::Button::new(tr(ui, "List open windows")),
-            )
-            .on_hover_text(tr(
-                ui,
-                "Enumerate visible top-level windows locally. \
-                 Windows only; exits with an error on other platforms.",
-            ))
-            .clicked()
-        {
-            self.run_list_windows();
-        }
-
-        if self.window_options.is_empty() {
-            return;
-        }
-
-        ui.add_space(4.0);
-
-        let total = self.window_options.len();
-        let visible = total.min(12);
-        if total > visible {
-            ui.label(
-                egui::RichText::new(tr_text(
-                    ui,
-                    &format!("Showing first {visible} of {total} windows."),
-                ))
-                .color(palette.text_muted)
-                .text_style(egui::TextStyle::Small),
-            );
-        }
-
-        // Clone only the rendered slice (at most 12 entries) rather than the
-        // entire Vec every frame, which could be arbitrarily large.
-        let window_slice: Vec<(String, String)> =
-            self.window_options.iter().take(visible).cloned().collect();
-        let profiles_json = &mut self.settings.profiles_json;
-        // Set when an Insert click fails because the JSON is not a valid
-        // array; applied to settings_status after the closure (which holds a
-        // mutable borrow of profiles_json, so we cannot touch self here).
-        let mut insert_error: Option<&'static str> = None;
-
-        egui::ScrollArea::vertical()
-            .max_height(260.0)
-            .id_salt("window_picker_scroll")
-            .show(ui, |ui| {
-                for (title, process) in window_slice.iter() {
-                    ui.horizontal(|ui| {
-                        let display_title = compact_label(title, 60);
-                        let row_label = if process.is_empty() {
-                            display_title
-                        } else {
-                            format!("{process} — {display_title}")
-                        };
-                        ui.label(egui::RichText::new(row_label).text_style(egui::TextStyle::Small));
-                        if ui
-                            .small_button(tr(ui, "Insert"))
-                            .on_hover_text(tr(
-                                ui,
-                                "Append a new profile object matching this window to the \
-                                 Profiles JSON above. The current JSON must be a valid array.",
-                            ))
-                            .clicked()
-                        {
-                            match insert_window_profile(profiles_json, title, process) {
-                                Some(updated) => *profiles_json = updated,
-                                None => insert_error = Some(INSERT_INVALID_JSON_MESSAGE),
-                            }
-                        }
-                    });
-                }
-            });
-
-        if let Some(message) = insert_error {
-            self.settings_status = message.to_owned();
-        }
     }
 }
 
-/// Status message shown when Insert is clicked but the Profiles JSON cannot be
-/// parsed as an array (so we refuse to overwrite it with partial content).
-pub(in crate::ui) const INSERT_INVALID_JSON_MESSAGE: &str =
-    "Cannot insert: profiles JSON is not a valid array — fix it first";
-
-/// Append a profile entry for *(title, process)* to *profiles_json*.
-///
-/// Parses the current JSON, pushes a new profile object, and returns the
-/// pretty-printed result.  Returns `None` when the input is not a valid JSON
-/// array (the UI surfaces the existing validation error instead of
-/// overwriting with partial content).
-pub(in crate::ui) fn insert_window_profile(
-    profiles_json: &str,
-    title: &str,
-    process: &str,
-) -> Option<String> {
-    let mut arr: Vec<serde_json::Value> = serde_json::from_str(profiles_json.trim()).ok()?;
-
-    // Derive a readable profile name from the process stem (strip extension).
-    let basename = process.rsplit(['/', '\\']).next().unwrap_or(process);
-    // Strip the file extension (last `.xxx`) to get a clean name.
-    let stem = if let Some(dot_pos) = basename.rfind('.') {
-        &basename[..dot_pos]
+fn profile_card(
+    ui: &mut egui::Ui,
+    palette: UiPalette,
+    index: usize,
+    profile: &mut Profile,
+    in_use: bool,
+) -> Option<ListEdit> {
+    let mut edit = None;
+    let number = index + 1;
+    let heading = if in_use {
+        format!("Profile {number} – used for the last dictation")
     } else {
-        basename
+        format!("Profile {number}")
     };
-    let name = if !stem.is_empty() {
-        stem.to_owned()
-    } else if !process.is_empty() {
-        process.to_owned()
-    } else {
-        title
-            .split_whitespace()
-            .next()
-            .unwrap_or("window")
-            .to_owned()
-    };
-
-    let entry = serde_json::json!({
-        "name": name,
-        "match": {
-            "process": [process],
-            "title": [title]
-        },
-        "settings": {}
+    let heading = tr_text(ui, &heading);
+    scope_group(ui, palette, &heading, "profile", |ui| {
+        edit = name_row(ui, index, profile);
+        match_row(ui, profile, "process", "Program", "Part of the program's name, for example Code or slack. Separate several with commas. Leave it empty for any program.");
+        match_row(ui, profile, "title", "Window title", "Part of the window's title. Separate several with commas. Leave it empty for any title.");
+        if ["process", "title"]
+            .iter()
+            .all(|rule| form::match_text(profile, rule).is_some_and(|text| text.is_empty()))
+        {
+            ui.label("");
+            let notice = tr(
+                ui,
+                "No program or title is given, so this profile is used everywhere.",
+            );
+            wrapped(ui, egui::RichText::new(notice).color(palette.warn_text));
+            ui.end_row();
+        }
+        setting_row(
+            ui,
+            profile,
+            "lang",
+            "Spoken language",
+            LANGUAGES_OF_A_PROFILE,
+        );
+        setting_row(ui, profile, "inject_mode", "Insert text by", INSERT_OPTIONS);
+        setting_row(ui, profile, "post_mode", "Rewrite text", POST_MODE_OPTIONS);
+        let others = form::other_settings(profile);
+        if !others.is_empty() {
+            row_label(ui, "Also changes");
+            let text = format!("{} (edit as JSON)", others.join(", "));
+            wrapped(ui, tr_text(ui, &text));
+            ui.end_row();
+        }
     });
-    arr.push(entry);
-    serde_json::to_string_pretty(&arr).ok()
+    edit
+}
+
+/// Name, on/off, and the buttons that change the list.
+fn name_row(ui: &mut egui::Ui, index: usize, profile: &mut Profile) -> Option<ListEdit> {
+    let mut edit = None;
+    row_label(ui, "Name");
+    ui.horizontal_wrapped(|ui| {
+        let mut name = form::name(profile);
+        let field = egui::TextEdit::singleline(&mut name).desired_width(200.0);
+        if ui.add(field).changed() {
+            profile.insert("name".to_owned(), Value::from(name));
+        }
+        let mut on = form::is_on(profile);
+        if ui.checkbox(&mut on, tr(ui, "On")).changed() {
+            form::set_on(profile, on);
+        }
+        let up = egui::Button::new(icons::ICON_ARROW_UPWARD.codepoint);
+        if ui
+            .add_enabled(index > 0, up)
+            .on_hover_text(tr(ui, "Move up, so it is tried before the one above"))
+            .clicked()
+        {
+            edit = Some(ListEdit::MoveUp(index));
+        }
+        if ui
+            .button(icons::ICON_DELETE.codepoint)
+            .on_hover_text(tr(ui, "Remove this profile"))
+            .clicked()
+        {
+            edit = Some(ListEdit::Remove(index));
+        }
+    });
+    ui.end_row();
+    edit
+}
+
+fn match_row(ui: &mut egui::Ui, profile: &mut Profile, rule: &str, label: &str, help: &str) {
+    let show_help = label_with_help(ui, label, help);
+    if let Some(stored) = form::match_text(profile, rule) {
+        // Keep what is typed while the field has focus: "Code, " would lose
+        // its comma on the way through the list.
+        let id = ui.scope_id().with(rule);
+        let typed = ui.data(|data| data.get_temp::<String>(id));
+        let mut text = typed
+            .filter(|_| ui.memory(|memory| memory.has_focus(id)))
+            .unwrap_or(stored);
+        let width = text_input_width(ui);
+        let field = egui::TextEdit::singleline(&mut text)
+            .id(id)
+            .desired_width(width);
+        if ui.add(field).changed() {
+            form::set_match(profile, rule, &text);
+        }
+        ui.data_mut(|data| data.insert_temp(id, text));
+    } else {
+        ui.label(tr(ui, "Edited as JSON"));
+    }
+    ui.end_row();
+    grid_help_row(ui, show_help, help);
+}
+
+fn setting_row(
+    ui: &mut egui::Ui,
+    profile: &mut Profile,
+    key: &str,
+    label: &str,
+    choices: &[(&str, &str)],
+) {
+    let mut options = vec![("", "Use the normal setting")];
+    options.extend_from_slice(choices);
+    let before = form::setting(profile, key);
+    let mut value = before.clone();
+    combo_help_labeled(ui, label, &mut value, &options, "");
+    if value != before {
+        form::set_setting(profile, key, &value);
+    }
 }
 
 #[cfg(test)]
-mod profiles_helper_tests {
-    use super::*;
-
-    #[test]
-    fn inserts_profile_into_existing_array() {
-        let json = r#"[{"name":"existing","match":{"title":["Slack"]},"settings":{}}]"#;
-        let result = insert_window_profile(json, "Notepad - Untitled", "notepad.exe").unwrap();
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
-        assert_eq!(arr.len(), 2);
-        let new_entry = &arr[1];
-        assert_eq!(new_entry["name"], "notepad");
-        let match_process = new_entry["match"]["process"].as_array().unwrap();
-        assert_eq!(match_process[0], "notepad.exe");
-        let match_title = new_entry["match"]["title"].as_array().unwrap();
-        assert_eq!(match_title[0], "Notepad - Untitled");
-        assert_eq!(new_entry["settings"], serde_json::json!({}));
-    }
-
-    #[test]
-    fn inserts_into_empty_array() {
-        let result = insert_window_profile("[]", "Visual Studio Code", "Code.exe").unwrap();
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
-        assert_eq!(arr.len(), 1);
-        assert_eq!(arr[0]["match"]["process"][0], "Code.exe");
-    }
-
-    #[test]
-    fn returns_none_for_invalid_json() {
-        let result = insert_window_profile("not valid json", "Title", "proc.exe");
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn returns_none_for_non_array_json() {
-        let result = insert_window_profile(r#"{"not": "an array"}"#, "Title", "proc.exe");
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn name_derived_from_process_stem() {
-        let result = insert_window_profile("[]", "My Window", "myapp.exe").unwrap();
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
-        // The name should be the process stem (without extension).
-        let name = arr[0]["name"].as_str().unwrap();
-        assert!(!name.is_empty());
-    }
-
-    #[test]
-    fn empty_process_falls_back_to_title_word() {
-        let result = insert_window_profile("[]", "Slack - General", "").unwrap();
-        let arr: Vec<serde_json::Value> = serde_json::from_str(&result).unwrap();
-        let name = arr[0]["name"].as_str().unwrap();
-        assert!(!name.is_empty());
-    }
-
-    /// Pure mirror of the Insert click's status-message decision: a failed
-    /// insert (`None`) surfaces the invalid-array message; a success surfaces
-    /// nothing. egui painting is not testable, so the decision lives here.
-    fn insert_status(profiles_json: &str, title: &str, process: &str) -> Option<&'static str> {
-        match insert_window_profile(profiles_json, title, process) {
-            Some(_) => None,
-            None => Some(INSERT_INVALID_JSON_MESSAGE),
-        }
-    }
-
-    #[test]
-    fn insert_surfaces_error_for_non_array_json() {
-        assert_eq!(
-            insert_status(r#"{"not": "an array"}"#, "Title", "proc.exe"),
-            Some(INSERT_INVALID_JSON_MESSAGE),
-        );
-        assert!(INSERT_INVALID_JSON_MESSAGE.contains("not a valid array"));
-    }
-
-    #[test]
-    fn insert_surfaces_no_error_on_success() {
-        assert_eq!(insert_status("[]", "Notepad", "notepad.exe"), None);
-    }
-}
+#[path = "profiles_tests.rs"]
+mod tests;

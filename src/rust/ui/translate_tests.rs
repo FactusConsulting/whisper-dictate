@@ -12,7 +12,9 @@ fn is_language_neutral(text: &str) -> bool {
         || is_keyed_danish_text(text)
         // The first item of the benchmark corpus.
         || text.ends_with("Okay, lad os prøve at køre testen igen.")
-        // The starter profile.
+        // The starter profile and other profile values.
+        || text == "Example (change or remove it)"
+        || ["ExampleApp.exe", "Example Window"].contains(&text)
         || text.starts_with("[  {")
         // Sidebar and status texts from `text.rs`, painted with an icon.
         || text.starts_with(|c: char| ('\u{e000}'..='\u{f8ff}').contains(&c))
@@ -153,9 +155,19 @@ fn states(tab: Tab) -> Vec<State> {
             post("openai"),
             post("groq"),
         ],
-        Tab::Profiles => vec![Box::new(|app| {
-            app.window_options = vec![("vtest".to_owned(), "vtest".to_owned()); 13];
-        })],
+        Tab::Profiles => vec![
+            Box::new(|app| {
+                app.window_options = vec![("vtest".to_owned(), "vtest".to_owned())];
+                app.active_profile = Some("vtest".to_owned());
+                app.settings.profiles_json = r#"[
+                    {"name": "vtest", "match": {}, "settings": {"model": "vtest"}},
+                    {"name": "vtest", "match": {"title": [1]}, "enabled": false}
+                ]"#
+                .to_owned();
+            }),
+            Box::new(|app| app.profiles_as_json = true),
+            Box::new(|app| app.settings.profiles_json = "vtest".to_owned()),
+        ],
         Tab::System => vec![Box::new(|app| {
             app.settings.feedback_sounds = true;
             app.settings.inject_json = true;

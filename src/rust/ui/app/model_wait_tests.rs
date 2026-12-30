@@ -1,6 +1,6 @@
 use super::*;
 use crate::runtime::RuntimeState;
-use crate::ui::render_test_support::painted_texts_after_frames;
+use crate::ui::render_test_support::click_text;
 use crate::ui::test_support::{test_app, EnvVarGuard};
 use std::time::{Duration, Instant};
 
@@ -75,39 +75,6 @@ fn automatic_start_waits_instead_of_giving_up() {
     });
 }
 
-/// Render `app` and click the text that ends with `label`.
-fn click(app: &mut WhisperDictateApp, label: &str) {
-    let screen = egui::vec2(1400.0, 900.0);
-    let at = painted_texts_after_frames(app, screen, 2)
-        .into_iter()
-        .find(|painted| painted.text.ends_with(label))
-        .unwrap_or_else(|| panic!("{label} is not shown"))
-        .rect
-        .center();
-    let ctx = egui::Context::default();
-    let mut frame = eframe::Frame::_new_kittest();
-    let press = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
-    for events in [
-        vec![],
-        vec![egui::Event::PointerMoved(at)],
-        vec![press(true)],
-        vec![press(false)],
-    ] {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
-            events,
-            ..Default::default()
-        };
-        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
-        output.textures_delta.clear();
-    }
-}
-
 #[test]
 fn the_stop_button_cancels_a_waiting_start_in_both_layouts() {
     for compact in [false, true] {
@@ -122,7 +89,7 @@ fn the_stop_button_cancels_a_waiting_start_in_both_layouts() {
             app.start_runtime();
             assert_eq!(app.waiting_start, Some(WaitingStart::Start));
 
-            click(&mut app, "Stop");
+            click_text(&mut app, "Stop");
             assert_eq!(app.waiting_start, None, "compact: {compact}");
             assert!(app.runtime_log.contains("waiting start cancelled"));
         });
