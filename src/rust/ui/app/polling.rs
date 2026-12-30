@@ -13,12 +13,13 @@ impl WhisperDictateApp {
             .unwrap_or_else(|| error.to_owned())
     }
 
-    /// The error to show next to other content. The full window already has
-    /// the "already running" banner; the compact strip does not.
+    /// The error to show next to other content. Only the Dictation page has
+    /// the "already running" banner, so only there it would be a repetition.
     pub(in crate::ui) fn shown_runtime_error(&self) -> Option<&str> {
+        let has_banner = !self.compact_mode && self.selected_tab == Tab::Log;
         self.last_runtime_error
             .as_deref()
-            .filter(|error| self.compact_mode || self.hotkey_conflict.as_deref() != Some(*error))
+            .filter(|error| !has_banner || self.hotkey_conflict.as_deref() != Some(*error))
     }
 
     pub(in crate::ui) fn poll_runtime(&mut self) {

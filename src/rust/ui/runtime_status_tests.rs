@@ -490,10 +490,11 @@ fn app_after_refused_start(conflict: bool, compact: bool) -> WhisperDictateApp {
 }
 
 #[test]
-fn a_refused_start_is_explained_once_in_both_layouts() {
+fn a_refused_start_is_explained_once_wherever_it_was_pressed() {
     let _guard = ptt_slot_guard();
-    for compact in [false, true] {
+    for (compact, tab) in [(false, Tab::Log), (false, Tab::Speech), (true, Tab::Log)] {
         let mut app = app_after_refused_start(true, compact);
+        app.selected_tab = tab;
         let texts = crate::ui::render_test_support::painted_texts_after_frames(
             &mut app,
             egui::vec2(1400.0, 1000.0),
@@ -503,7 +504,7 @@ fn a_refused_start_is_explained_once_in_both_layouts() {
             .iter()
             .filter(|painted| painted.text.contains("Another WhisperDictate is running"))
             .count();
-        assert_eq!(explained, 1, "compact: {compact}");
+        assert_eq!(explained, 1, "compact: {compact}, {tab:?}");
         assert!(app.runtime_log.contains("ptt-ownership"));
     }
     crate::hotkey::ptt_lock::report::clear();
