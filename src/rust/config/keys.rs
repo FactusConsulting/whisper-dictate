@@ -24,8 +24,6 @@ pub(crate) const SETTINGS_KEYS: &[&str] = &[
     "cycle_mode_hotkey",
     "raw_mode_hotkey",
     "clean_mode_hotkey",
-    "read_selection_hotkey",
-    "tts_voice",
     "model",
     "stt_backend",
     "stt_provider",
@@ -96,8 +94,6 @@ pub(crate) const RESTART_KEYS: &[&str] = &[
     "cycle_mode_hotkey",
     "raw_mode_hotkey",
     "clean_mode_hotkey",
-    "read_selection_hotkey",
-    "tts_voice",
     "model",
     "stt_backend",
     "stt_provider",
@@ -154,6 +150,9 @@ pub(crate) const DEPRECATED_KEYS: &[&str] = &[
     "debug",
     "stt_debug",
     "trace",
+    // Reading selected text aloud was removed.
+    "read_selection_hotkey",
+    "tts_voice",
 ];
 
 /// Report which [`RESTART_KEYS`] differ between two settings snapshots, so the

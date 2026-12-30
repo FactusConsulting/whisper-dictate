@@ -57,27 +57,6 @@
       "category": "core"
     },
     {
-      "env": "VOICEPI_READ_SELECTION_HOTKEY",
-      "key": "read_selection_hotkey",
-      "default": "",
-      "live": false,
-      "description": "Optional Windows or Linux desktop shortcut. Press to send selected text to OpenAI for speech synthesis. Press again to stop playback. Leave blank to disable. Requires an OpenAI API key and is unavailable in local-only mode.",
-      "advanced": true,
-      "ui_simple": true,
-      "category": "core"
-    },
-    {
-      "env": "VOICEPI_TTS_VOICE",
-      "key": "tts_voice",
-      "default": "marin",
-      "live": false,
-      "choices": ["marin", "cedar", "coral", "alloy"],
-      "description": "OpenAI voice for reading selected text aloud.",
-      "advanced": true,
-      "ui_simple": true,
-      "category": "core"
-    },
-    {
       "env": "VOICEPI_MODEL",
       "key": "model",
       "default": "large-v3-turbo",

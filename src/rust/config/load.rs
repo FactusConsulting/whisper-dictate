@@ -56,12 +56,6 @@ impl AppSettings {
         self.raw_mode_hotkey = string_value(object, "raw_mode_hotkey", &defaults.raw_mode_hotkey);
         self.clean_mode_hotkey =
             string_value(object, "clean_mode_hotkey", &defaults.clean_mode_hotkey);
-        self.read_selection_hotkey = string_value(
-            object,
-            "read_selection_hotkey",
-            &defaults.read_selection_hotkey,
-        );
-        self.tts_voice = string_value(object, "tts_voice", &defaults.tts_voice);
         self.model = string_value(object, "model", &defaults.model);
         self.stt_backend = string_value(object, "stt_backend", &defaults.stt_backend)
             .trim()

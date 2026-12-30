@@ -360,33 +360,36 @@ fn runtime_settings_load_from_embedded_schema() {
 }
 
 #[test]
-fn speech_preferences_round_trip_and_require_restart() {
+fn settings_of_the_removed_read_aloud_feature_load_and_are_dropped_on_save() {
     let raw = serde_json::json!({
-        "read_selection_hotkey": "ctrl+shift+f7",
+        "key": "f9",
+        "read_selection_hotkey": "ctrl+f9",
         "tts_voice": "cedar",
+        "custom_note": "kept"
+    });
+    let settings = AppSettings::from_value(raw.clone()).unwrap();
+    settings.validate().unwrap();
+    let mut object = raw.as_object().unwrap().clone();
+    settings.apply_to_object(&mut object);
+    assert_eq!(object["key"], "f9");
+    assert_eq!(object["custom_note"], "kept");
+    assert!(!object.contains_key("read_selection_hotkey"));
+    assert!(!object.contains_key("tts_voice"));
+}
+
+#[test]
+fn dictionary_keywords_round_trip_and_require_restart() {
+    let raw = serde_json::json!({
         "stt_keywords": false
     });
     let env = effective_runtime_env_from_value(&raw, Some(&BTreeMap::new()));
-    assert_eq!(env["VOICEPI_READ_SELECTION_HOTKEY"], "ctrl+shift+f7");
-    assert_eq!(env["VOICEPI_TTS_VOICE"], "cedar");
     assert_eq!(env["VOICEPI_STT_KEYWORDS"], "False");
     let settings = AppSettings::from_value(raw).unwrap();
     settings.validate().unwrap();
     assert!(!settings.stt_keywords);
     let restart = restart_required_keys(&AppSettings::default(), &settings);
-    for key in ["read_selection_hotkey", "tts_voice", "stt_keywords"] {
-        assert!(restart.contains(&key));
-    }
+    assert!(restart.contains(&"stt_keywords"));
     let mut object = Map::new();
     settings.apply_to_object(&mut object);
     assert_eq!(object["stt_keywords"], "0");
-    assert_eq!(object["tts_voice"], "cedar");
-    assert_eq!(object["read_selection_hotkey"], "ctrl+shift+f7");
-    object.insert("tts_voice".to_owned(), Value::String("unknown".to_owned()));
-    let invalid = AppSettings::from_value(Value::Object(object)).unwrap();
-    assert!(invalid
-        .validate()
-        .unwrap_err()
-        .to_string()
-        .contains("tts_voice"));
 }

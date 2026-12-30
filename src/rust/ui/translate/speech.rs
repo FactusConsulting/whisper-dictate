@@ -1,4 +1,4 @@
-//! The Speech page: engine, providers, models, shortcuts and read-aloud.
+//! The Speech page: engine, providers, models and shortcuts.
 
 #[rustfmt::skip]
 pub(super) const TEXTS: &[(&str, &str)] = &[
@@ -150,17 +150,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("Optional Windows shortcut, such as ctrl+shift+f6. Switches the post-processing mode to clean, saves it, and reports the change on the runtime log. Leave blank to disable; restart the runtime after changing it.", "Valgfri Windows-genvej, fx ctrl+shift+f6. Slår Ret teksten til (clean), gemmer valget og skriver det i loggen. Lad feltet være tomt for at slå den fra. Genstart diktering efter en ændring."),
     ("Local-only mode blocks cloud speech recognition (set by the VOICEPI_LOCAL_ONLY environment variable). Unset or clear VOICEPI_LOCAL_ONLY in your environment, then restart, to disable it.", "\"Kun lokalt\" blokerer talegenkendelse i skyen (slået til med miljøvariablen VOICEPI_LOCAL_ONLY). Fjern variablen, og genstart for at slå det fra."),
     ("Local-only mode blocks cloud speech recognition. Switch to Advanced (top of the sidebar), then System → Integration, to disable it.", "\"Kun lokalt\" blokerer talegenkendelse i skyen. Slå det fra under System → Integration i Avanceret (øverst i menuen)."),
-    ("Local-only mode is active. No selected text will be sent.", "\"Kun lokalt\" er slået til. Der sendes ingen markeret tekst."),
-    ("AI voice", "AI-stemme"),
-    ("OpenAI API key", "OpenAI API-nøgle"),
-    ("Manage OpenAI key…", "Administrer OpenAI-nøgle…"),
-    ("Save or discard the pending OpenAI dictation key first.", "Gem eller fortryd først ændringen af OpenAI-nøglen til diktering."),
-    ("Get an OpenAI key", "Få en OpenAI-nøgle"),
-    ("Read selection and OpenAI dictation share this key. Saving it does not switch dictation providers. You can also set OPENAI_API_KEY.", "Oplæsning og diktering med OpenAI bruger samme nøgle. Det skifter ikke udbyder til diktering at gemme den. Du kan også angive OPENAI_API_KEY."),
-    ("New key", "Ny nøgle"),
-    ("Replace the saved OpenAI key. Keys are not written to config.json.", "Erstatter den gemte OpenAI-nøgle. Nøgler skrives ikke i config.json."),
-    ("Save OpenAI key", "Gem OpenAI-nøgle"),
-    ("Remove saved key", "Fjern den gemte nøgle"),
     ("Speech model", "Talemodel"),
     ("Use a different custom model", "Brug en anden model"),
     ("Model ID your OpenAI-compatible server expects, for example Systran/faster-whisper-large-v3.", "Det model-id, din OpenAI-kompatible server bruger, fx Systran/faster-whisper-large-v3."),
@@ -235,21 +224,6 @@ pub(super) const TEXTS: &[(&str, &str)] = &[
     ("The shortcut cannot be tested on this desktop.", "Genvejen kan ikke testes på dette skrivebord."),
     ("Stop dictation before testing the shortcut.", "Stop diktering, før du tester genvejen."),
     ("Focus-aware shortcut verification is unavailable in this desktop session.", "Genvejen kan ikke testes i begge vinduer på dette skrivebord."),
-    ("Read selected text aloud", "Læs markeret tekst højt"),
-    ("Read-aloud shortcut", "Genvej til oplæsning"),
-    ("Select text in another program and press the shortcut, for example ctrl+alt+r. Press it again to stop. Leave it empty to turn this off.", "Markér tekst i et andet program, og tryk genvejen, fx ctrl+alt+r. Tryk igen for at stoppe. Lad feltet være tomt for at slå det fra."),
-    ("This paid feature sends selected text to OpenAI and plays an AI-generated voice.", "Denne betalte funktion sender den markerede tekst til OpenAI og afspiller en AI-genereret stemme."),
     ("Other shortcuts", "Andre genveje"),
-    ("Reading selection. Press the shortcut again to stop.", "Læser op. Tryk genvejen igen for at stoppe."),
-    ("Reading stopped.", "Oplæsningen er stoppet."),
-    ("No selected text was found. Select text in another program, then press the read-aloud shortcut. Some programs do not let other apps read their text.", "Der blev ikke fundet markeret tekst. Markér tekst i et andet program, og tryk derefter genvejen til oplæsning. Nogle programmer lader ikke andre apps læse deres tekst."),
-    ("Local-only mode blocks reading aloud with OpenAI.", "\"Kun lokalt\" blokerer oplæsning med OpenAI."),
-    ("Could not register the read-aloud shortcut. Choose another shortcut.", "Genvejen til oplæsning kunne ikke bruges. Vælg en anden."),
-    ("Selection expired. Press the read-aloud shortcut again.", "Det tog for lang tid at hente teksten. Tryk genvejen til oplæsning igen."),
-    ("The read-aloud worker stopped unexpectedly.", "Oplæsningen stoppede uventet."),
-    ("Restart dictation before using this read-aloud shortcut.", "Genstart diktering, før du bruger genvejen til oplæsning."),
-    ("Use a read-aloud shortcut such as ctrl+shift+f8, with generic modifiers and one key.", "Brug en genvej som ctrl+shift+f8: ctrl, shift, alt eller win og én anden tast."),
-    ("Windows reserves F12. Choose another read-aloud shortcut.", "Windows bruger selv F12. Vælg en anden genvej til oplæsning."),
-    ("Choose a read-aloud shortcut distinct from clipboard and dictation shortcuts.", "Vælg en genvej til oplæsning, der ikke bruges til kopiering eller diktering."),
     ("Shortcut syntax is valid", "Genvejen kan bruges"),
 ];

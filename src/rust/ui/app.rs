@@ -127,7 +127,6 @@ impl WhisperDictateApp {
         // dictation keeps flowing (and the meter/log keep updating) whether the UI
         // is in the full window or the compact strip.
         self.poll_runtime();
-        self.poll_read_selection(ctx);
         self.cancel_hotkey_verification_if_controls_hidden();
         self.poll_hotkey_verification();
         self.poll_background_task();

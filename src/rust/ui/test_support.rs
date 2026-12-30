@@ -95,9 +95,6 @@ pub(super) fn test_app(settings: AppSettings) -> WhisperDictateApp {
         tray: TrayManager::new(),
         last_logged_tray_state: None,
         whisper_model_downloads: crate::ui::whisper_models_state::WhisperModelDownloads::new(),
-        read_selection: read_selection::Controller::default(),
-        read_selection_key: None,
-        read_selection_key_reveal_until: None,
         hotkey_capture: HotkeyCaptureState::default(),
         autostart_stage: AutostartStage::default(),
     }

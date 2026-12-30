@@ -179,12 +179,6 @@ pub(in crate::ui) fn reset_tab_settings(settings: &mut AppSettings, tab: Tab, mo
             }
         }
         Tab::Shortcuts => {
-            if setting_visible(mode, "read_selection_hotkey") {
-                settings.read_selection_hotkey = defaults.read_selection_hotkey;
-            }
-            if setting_visible(mode, "tts_voice") {
-                settings.tts_voice = defaults.tts_voice;
-            }
             if setting_visible(mode, "key") {
                 settings.key = defaults.key;
             }

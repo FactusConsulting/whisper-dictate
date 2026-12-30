@@ -22,7 +22,6 @@ fn shortcuts_are_on_their_own_page_in_both_modes() {
             ("Dictation shortcut", true),
             ("Capture shortcut", true),
             ("Test shortcut", true),
-            ("Read-aloud shortcut", true),
             ("Press to start, press to stop", advanced),
             ("Paste last shortcut", advanced && cfg!(windows)),
         ] {
@@ -34,32 +33,7 @@ fn shortcuts_are_on_their_own_page_in_both_modes() {
         }
         let speech = rendered_texts_for_tab(&mut app(mode), Tab::Speech);
         assert!(!contains_text(&speech, "Dictation shortcut"));
-        assert!(!contains_text(&speech, "Read-aloud shortcut"));
     }
-}
-
-#[test]
-fn read_aloud_states_its_cost_and_shows_voice_and_key_once_it_is_on() {
-    for shortcut in ["", "ctrl+alt+r"] {
-        let mut app = app(SettingsMode::Simple);
-        app.settings.read_selection_hotkey = shortcut.to_owned();
-        let texts = rendered_texts_for_tab(&mut app, Tab::Shortcuts);
-        assert!(contains_text(
-            &texts,
-            "paid feature sends selected text to OpenAI"
-        ));
-        for label in ["AI voice", "Manage OpenAI key"] {
-            assert_eq!(contains_text(&texts, label), !shortcut.is_empty());
-        }
-    }
-}
-
-#[test]
-fn read_aloud_says_when_local_only_blocks_it() {
-    let mut app = app(SettingsMode::Simple);
-    app.settings.local_only = true;
-    let texts = rendered_texts_for_tab(&mut app, Tab::Shortcuts);
-    assert!(contains_text(&texts, "Local-only mode is active"));
 }
 
 #[test]
