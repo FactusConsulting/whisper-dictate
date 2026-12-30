@@ -224,9 +224,15 @@ fn restart_verifies_an_uncached_model_before_replacing_a_running_session() {
         app.supervisor.set_running_for_tests();
 
         app.restart_runtime();
+        assert!(app.supervisor.is_running());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !app.runtime_log.contains("[ui] restart blocked:") {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.poll_waiting_start();
+        }
 
         assert!(app.supervisor.is_running());
-        assert!(app.runtime_log.contains("[ui] restart blocked:"));
         assert!(app.settings_status.contains("large-v3 is not downloaded"));
     });
 }

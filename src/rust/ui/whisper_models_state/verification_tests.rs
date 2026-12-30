@@ -94,7 +94,6 @@ fn failed_verification_is_retried_after_the_backoff() {
         },
     );
 
-    assert_eq!(state.cached_availability(entry), None);
     assert_eq!(state.availability_fast(entry), ModelAvailability::Checking);
 }
 
@@ -120,10 +119,6 @@ fn definitive_checksum_mismatch_stays_cached_until_file_changes() {
         },
     );
 
-    assert_eq!(
-        state.cached_availability(entry),
-        Some(ModelAvailability::Missing)
-    );
     assert_eq!(state.availability_fast(entry), ModelAvailability::Missing);
     assert!(!state
         .inner
@@ -187,7 +182,7 @@ fn checksum_mismatch_is_rechecked_once_after_backoff() {
 }
 
 #[test]
-fn cached_availability_reports_an_in_flight_verification() {
+fn availability_reports_an_in_flight_verification() {
     let _lock = crate::test_env_lock::lock_env();
     let tmp = tempfile::tempdir().unwrap();
     let _cache_guard = EnvVarGuard::set(CACHE_ENV_VAR, tmp.path().to_str().unwrap());
@@ -203,10 +198,7 @@ fn cached_availability_reports_an_in_flight_verification() {
         .verify_running
         .insert(entry.name);
 
-    assert_eq!(
-        state.cached_availability(entry),
-        Some(ModelAvailability::Checking)
-    );
+    assert_eq!(state.availability_fast(entry), ModelAvailability::Checking);
 }
 
 #[test]

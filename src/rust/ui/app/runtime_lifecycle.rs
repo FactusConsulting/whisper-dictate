@@ -32,6 +32,9 @@ impl WhisperDictateApp {
             self.append_runtime_log(format!("[ui] start blocked: {message}"));
             return;
         }
+        if self.wait_for_model_check(WaitingStart::Start) {
+            return;
+        }
         if let Some(warning) = self.runtime_whisper_model_warning() {
             self.settings_status = warning.clone();
             self.runtime_error_revision = self.runtime_error_revision.wrapping_add(1);
@@ -69,6 +72,7 @@ impl WhisperDictateApp {
     }
 
     pub(in crate::ui) fn stop_runtime(&mut self) {
+        self.waiting_start = None;
         self.pending_runtime_settings = None;
         self.worker_ready = false;
         self.last_injection_failed = false;
@@ -95,7 +99,7 @@ impl WhisperDictateApp {
         self.restart_runtime_inner(true);
     }
 
-    fn restart_runtime_inner(&mut self, credential_restart: bool) {
+    pub(super) fn restart_runtime_inner(&mut self, credential_restart: bool) {
         if self.transcript_action_running() {
             let message = "Cannot restart the runtime while a transcript action is running.";
             self.settings_status = message.to_owned();
@@ -113,6 +117,11 @@ impl WhisperDictateApp {
             self.last_runtime_error_from_runtime = false;
             self.last_runtime_error = Some(message.clone());
             self.append_runtime_log(format!("[ui] restart blocked: {message}"));
+            return;
+        }
+        if self.wait_for_model_check(WaitingStart::Restart {
+            credential: credential_restart,
+        }) {
             return;
         }
         if let Some(warning) = self.runtime_whisper_model_warning() {

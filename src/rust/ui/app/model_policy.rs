@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[derive(PartialEq, Eq)]
 enum ExternalWhisperModelPath {
     Unset,
     Valid,
@@ -66,7 +67,20 @@ impl WhisperDictateApp {
         )
     }
 
-    pub(in crate::ui) fn runtime_whisper_model_warning(&self) -> Option<String> {
+    /// Whether the background check of the saved model is still running.
+    pub(in crate::ui) fn runtime_model_check_pending(&self) -> bool {
+        let (stt_backend, model) = self.runtime_engine_and_model();
+        SttBackendMode::from_raw(&stt_backend) == SttBackendMode::Whisper
+            && self.external_whisper_model_path() == ExternalWhisperModelPath::Unset
+            && crate::whisper::model_manager::find(model.trim()).is_some_and(|entry| {
+                self.whisper_model_downloads.availability_fast(entry)
+                    == crate::ui::whisper_models_state::ModelAvailability::Checking
+            })
+    }
+
+    /// The engine and model a start would use, from the saved settings and
+    /// the environment.
+    fn runtime_engine_and_model(&self) -> (String, String) {
         let ambient_env = crate::runtime::in_process::ambient_session_env();
         let command = crate::runtime::default_worker_command_with_ambient_env(&ambient_env);
         let effective = |name: &str, fallback: &str| {
@@ -78,6 +92,11 @@ impl WhisperDictateApp {
         };
         let stt_backend = effective("VOICEPI_STT_BACKEND", &self.saved_settings.stt_backend);
         let model = effective("VOICEPI_MODEL", &self.saved_settings.model);
+        (stt_backend, model)
+    }
+
+    pub(in crate::ui) fn runtime_whisper_model_warning(&self) -> Option<String> {
+        let (stt_backend, model) = self.runtime_engine_and_model();
         // Auto-start can run before the background GPU probe completes.
         // Runtime construction still checks the adapter before starting STT.
         if SttBackendMode::from_raw(&stt_backend) == SttBackendMode::Whisper
@@ -114,14 +133,8 @@ impl WhisperDictateApp {
         let visible_in_picker = crate::whisper::model_manager::visible_catalog()
             .any(|candidate| candidate.name == entry.name);
         let local_only = self.local_only_downloads_blocked();
-        let Some(availability) = self.whisper_model_downloads.cached_availability(entry) else {
-            let availability = if crate::whisper::model_manager::is_downloaded(entry) {
-                crate::ui::whisper_models_state::ModelAvailability::Available
-            } else {
-                crate::ui::whisper_models_state::ModelAvailability::Missing
-            };
-            return model_download_warning(model, availability, visible_in_picker, local_only);
-        };
+        // Never checksum here: this runs on the UI thread.
+        let availability = self.whisper_model_downloads.availability_fast(entry);
         model_download_warning(model, availability, visible_in_picker, local_only)
     }
 
