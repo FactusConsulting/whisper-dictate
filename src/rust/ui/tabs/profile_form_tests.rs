@@ -79,3 +79,15 @@ fn a_picked_program_matches_by_its_file_name() {
     let matched = crate::profiles::match_profile(&profiles, Some("main.rs"), Some("Code.exe"));
     assert_eq!(matched.name.as_deref(), Some("Code"));
 }
+
+#[test]
+fn the_older_language_key_is_shown_and_replaced() {
+    for (choice, expected) in [("en", json!({"lang": "en"})), ("", json!({}))] {
+        let mut profiles = parse(r#"[{"settings": {"language": "da", "lang": "de"}}]"#).unwrap();
+        let profile = &mut profiles[0];
+        assert_eq!(setting(profile, "lang"), "da");
+        assert!(other_settings(profile).is_empty());
+        set_setting(profile, "lang", choice);
+        assert_eq!(profile["settings"], expected);
+    }
+}
