@@ -61,16 +61,14 @@ impl WhisperDictateApp {
         let dialog_id = ui.scope_id().with("speech-online-consent");
         let blocked = self.speech_remote_blocked();
         let mut pending = None;
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(SCOPE_GROUP_INNER_MARGIN_H, 0))
-            .show(ui, |ui| {
-                settings_grid("speech_engine_selector").show(ui, |ui| {
-                    pending = match mode {
-                        SettingsMode::Simple => self.simple_speech_choices(ui, available, blocked),
-                        SettingsMode::Advanced => self.advanced_speech_choices(ui, available),
-                    };
-                });
-            });
+        let palette = ui_palette(&self.settings.ui_theme);
+        let heading = tr(ui, "Speech engine");
+        scope_group(ui, palette, heading, "speech_engine_selector", |ui| {
+            pending = match mode {
+                SettingsMode::Simple => self.simple_speech_choices(ui, available, blocked),
+                SettingsMode::Advanced => self.advanced_speech_choices(ui, available),
+            };
+        });
         if let Some(choice) = pending {
             ui.ctx()
                 .data_mut(|data| data.insert_temp(dialog_id, choice));
@@ -120,7 +118,7 @@ impl WhisperDictateApp {
     ) -> Option<OnlineChoice> {
         let local = SttBackendMode::from_raw(&self.settings.stt_backend) == SttBackendMode::Whisper;
         if available {
-            ui.label(tr(ui, "On this computer"));
+            row_label(ui, "On this computer");
             ui.horizontal_wrapped(|ui| {
                 if std::env::var_os(crate::ui::app::WHISPER_MODEL_PATH_ENV).is_some() {
                     if self.has_external_whisper_model_path()
@@ -160,7 +158,7 @@ impl WhisperDictateApp {
         }
         self.hviske_model_options(ui, true, true);
         let mut pending = None;
-        ui.label(tr(ui, "Online"));
+        row_label(ui, "Online");
         ui.horizontal_wrapped(|ui| {
             for (provider, model, label) in [
                 (CloudProvider::OpenAi, OPENAI_STT_MODEL, "OpenAI – Accurate"),
@@ -192,7 +190,7 @@ impl WhisperDictateApp {
         let custom = self.settings.stt_backend == "openai"
             && self.current_cloud_provider() == CloudProvider::Custom
             && self.local_hviske_model().is_none();
-        ui.label(tr(ui, "Advanced"));
+        row_label(ui, "Your own server");
         if ui
             .selectable_label(custom, tr(ui, "Custom endpoint…"))
             .clicked()
@@ -238,7 +236,7 @@ impl WhisperDictateApp {
         if combo_enabled_labeled_selection(
             ui,
             true,
-            "Speech engine",
+            "Engine",
             &mut engine,
             engines,
             "Use a local Whisper model, an online provider, or your own OpenAI-compatible server.",
@@ -268,7 +266,7 @@ impl WhisperDictateApp {
         combo_enabled_labeled_short(
             ui,
             true,
-            "Cloud STT provider",
+            "Provider",
             &mut provider_id,
             CLOUD_PROVIDER_OPTIONS,
             "Use OpenAI, Groq, or a custom server. Local Hviske presets are under Custom.",
@@ -285,7 +283,7 @@ impl WhisperDictateApp {
             return None;
         }
         let mut model = self.settings.stt_model.clone();
-        combo_enabled(ui, true, "Cloud STT model", &mut model, provider.model_options(),
+        combo_enabled(ui, true, "Model", &mut model, provider.model_options(),
             "GPT-Transcribe sends completed recordings. GPT-Live-Transcribe streams audio while you speak, including cancelled recordings.");
         if model != self.settings.stt_model {
             let model = provider

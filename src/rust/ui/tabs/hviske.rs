@@ -1,4 +1,4 @@
-use super::{egui, text_enabled, tr, tr_text, CloudProvider, WhisperDictateApp};
+use super::{egui, row_label, text_enabled, tr, tr_text, CloudProvider, WhisperDictateApp};
 use crate::cloud_api::hviske_local::LocalModel;
 
 const MODELS: [LocalModel; 2] = [LocalModel::V53, LocalModel::V6];
@@ -68,7 +68,7 @@ impl WhisperDictateApp {
         text_enabled(
             ui,
             enabled,
-            "Cloud STT model",
+            "Model",
             &mut self.settings.stt_model,
             "Model ID your OpenAI-compatible server expects, for example Systran/faster-whisper-large-v3.",
         );
@@ -184,7 +184,7 @@ impl WhisperDictateApp {
         } else {
             "Hosted or external"
         };
-        ui.label(tr(ui, label));
+        row_label(ui, label);
         ui.add_enabled_ui(enabled, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for model in MODELS {

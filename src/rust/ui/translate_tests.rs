@@ -40,7 +40,6 @@ fn join_literals(code: &str) -> String {
 
 /// Product names, config values and headings that are the same in Danish.
 const NEUTRAL: &[&str] = &[
-    "Cloud STT",
     "Danish Quality",
     "Danish Turbo",
     "Test",

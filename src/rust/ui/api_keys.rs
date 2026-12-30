@@ -214,7 +214,7 @@ pub(super) fn load_post_api_key_state(
     Ok((
         String::new(),
         format!(
-            "No {} API key saved. The worker can fall back to the Cloud STT key if one is loaded.",
+            "No {} API key saved. The worker can fall back to the speech recognition key if one is loaded.",
             provider.label()
         ),
         false,

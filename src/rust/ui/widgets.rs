@@ -423,6 +423,14 @@ pub(in crate::ui) fn label_with_help(ui: &mut egui::Ui, label: &str, help: &str)
     label_with_help_enabled(ui, true, label, help)
 }
 
+/// A label without help, as wide as the ones with it so the columns line up.
+pub(in crate::ui) fn row_label(ui: &mut egui::Ui, label: &str) {
+    ui.horizontal(|ui| {
+        ui.set_min_width(settings_label_width(ui));
+        ui.label(tr(ui, label));
+    });
+}
+
 pub(in crate::ui) fn label_with_help_enabled(
     ui: &mut egui::Ui,
     enabled: bool,

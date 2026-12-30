@@ -76,10 +76,6 @@ fn ui_language_translates_primary_navigation_and_runtime_status() {
         ui_text("da", UiTextKey::SpeechGroupWhisper),
         "Lokal Whisper"
     );
-    assert_eq!(ui_text("en", UiTextKey::SpeechGroupOnline), "Cloud STT");
-    assert_eq!(ui_text("da", UiTextKey::SpeechGroupOnline), "Cloud STT");
-    assert_eq!(ui_text("en", UiTextKey::SpeechGroupGeneral), "General");
-    assert_eq!(ui_text("da", UiTextKey::SpeechGroupGeneral), "Generelt");
 }
 
 #[test]

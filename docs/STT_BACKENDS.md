@@ -140,7 +140,7 @@ This does not change model names on custom servers or enable streaming.
 
 ### Third-party Hviske models
 
-In **Speech → Cloud STT → Custom**, choose a **Hosted or external** or a
+In **Speech → Online or your own server → Custom**, choose a **Hosted or external** or a
 **Run on this PC** preset. The app shows a license and audio-routing notice
 before changing the model.
 The published weights are [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
@@ -180,7 +180,7 @@ neither checkpoint can load into whisper.cpp.
    `--offline` after the download to use only the local cache. If necessary,
    `--cuda-device N` selects a specific visible CUDA device.
 
-3. In **Speech → Cloud STT → Custom → Run on this PC**, choose the matching
+3. In **Speech → Online or your own server → Custom → Run on this PC**, choose the matching
    model and accept the notice. Click **Test local GPU service**, save, and
    start or restart dictation. No API key or custom URL is needed: the local
    preset uses only `http://127.0.0.1:18765`. It refuses to transcribe if the

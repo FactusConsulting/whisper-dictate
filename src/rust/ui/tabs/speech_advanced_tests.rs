@@ -2,7 +2,9 @@
 //! the Simple/Advanced gating — see `render_test_support` for the technique.
 //! Exercise the actual visibility gates, including route-specific fields.
 
-use super::super::render_test_support::{contains_text, rendered_texts_for_tab};
+use super::super::render_test_support::{
+    contains_text, painted_texts_after_frames, rendered_texts_for_tab,
+};
 use super::super::test_support::{test_app, EnvVarGuard};
 use super::*;
 
@@ -39,7 +41,11 @@ fn simple_mode_hides_advanced_only_speech_rows() {
     app.gpu_total_mb = Some(8192);
     let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-    for hidden in ["Device", "Cloud STT API URL", "Cloud STT timeout ms"] {
+    for hidden in [
+        "Device",
+        "Server address (URL)",
+        "Longest wait for a reply (ms)",
+    ] {
         assert!(
             !contains_text(&texts, hidden),
             "'{hidden}' must be hidden in Simple mode, got: {texts:?}"
@@ -56,10 +62,10 @@ fn simple_mode_shows_tasks_and_only_local_controls_for_whisper() {
     let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
     for hidden in [
-        "Speech engine",
-        "Cloud STT provider",
-        "Cloud STT model",
-        "Cloud STT API key",
+        "Engine",
+        "Provider",
+        "Model",
+        "API key",
         "Send dictionary keywords",
     ] {
         assert!(
@@ -94,11 +100,11 @@ fn advanced_mode_shows_only_the_selected_engines_controls() {
         "Device",
     ];
     const CLOUD: &[&str] = &[
-        "Cloud STT provider",
-        "Cloud STT model",
-        "Cloud STT API URL",
-        "Cloud STT timeout ms",
-        "Cloud STT API key",
+        "Provider",
+        "Model",
+        "Server address (URL)",
+        "Longest wait for a reply (ms)",
+        "API key",
     ];
     let _lock = crate::test_env_lock::lock_env();
     let _path = EnvVarGuard::remove(crate::ui::app::WHISPER_MODEL_PATH_ENV);
@@ -114,7 +120,7 @@ fn advanced_mode_shows_only_the_selected_engines_controls() {
         app.settings.stt_provider = provider.to_owned();
         let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-        for label in visible.iter().chain(&["Speech engine"]) {
+        for label in visible.iter().chain(&["Engine"]) {
             assert!(
                 texts.contains(*label),
                 "'{label}' missing for {backend}/{provider}: {texts:?}"
@@ -169,7 +175,7 @@ fn cpu_only_speech_omits_local_model_controls_but_keeps_hosted_options() {
         "Local Whisper needs a compatible GPU"
     ));
     assert!(contains_text(&texts, "Speech engine"));
-    assert!(!contains_text(&texts, "Cloud STT provider"));
+    assert!(!contains_text(&texts, "Provider"));
 }
 
 #[test]
@@ -182,7 +188,7 @@ fn simple_mode_preserves_a_custom_route_and_directs_edits_to_advanced() {
     app.settings.stt_model = "my-model".to_owned();
     let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
 
-    assert!(!contains_text(&texts, "Cloud STT API URL"));
+    assert!(!contains_text(&texts, "Server address (URL)"));
     assert!(contains_text(&texts, "Switch to Advanced"));
     assert_eq!(app.settings.stt_base_url, "http://localhost:9000/v1");
     assert_eq!(app.settings.stt_model, "my-model");
@@ -197,13 +203,13 @@ fn simple_openai_live_shows_streaming_notice_and_mixed_hints_not_local_controls(
     app.settings.stt_model = crate::cloud_api::OPENAI_LIVE_MODEL.to_owned();
     app.settings.lang = "da,en".to_owned();
     let texts = rendered_texts_for_tab(&mut app, Tab::Speech);
-    assert!(!contains_text(&texts, "Cloud STT API URL"));
+    assert!(!contains_text(&texts, "Server address (URL)"));
     assert!(!contains_text(&texts, "Whisper model"));
     for expected in [
         "Danish + English",
         "Send dictionary keywords",
         "streams audio",
-        "Cloud STT API key",
+        "API key",
     ] {
         assert!(
             contains_text(&texts, expected),
@@ -291,4 +297,29 @@ fn local_only_note_absent_when_cloud_is_not_blocked() {
         &texts,
         "Local-only mode blocks cloud speech recognition"
     ));
+}
+
+#[test]
+fn the_page_goes_from_microphone_to_engine_to_its_settings_to_language() {
+    let _lock = crate::test_env_lock::lock_env();
+    let _path = EnvVarGuard::remove(crate::ui::app::WHISPER_MODEL_PATH_ENV);
+    for (backend, setting) in [("openai", "API key"), ("whisper", "Whisper model")] {
+        for mode in [SettingsMode::Simple, SettingsMode::Advanced] {
+            let mut app = app_in_mode(mode);
+            app.gpu_total_mb = Some(8192);
+            app.settings.stt_backend = backend.to_owned();
+            app.selected_tab = Tab::Speech;
+            let painted = painted_texts_after_frames(&mut app, egui::vec2(1400.0, 5_000.0), 2);
+            let top = |label: &str| {
+                painted
+                    .iter()
+                    .find(|painted| painted.text == label)
+                    .unwrap_or_else(|| panic!("{label} is missing"))
+                    .rect
+                    .top()
+            };
+            let order = ["Microphone", "Speech engine", setting, "Spoken language"].map(top);
+            assert!(order.is_sorted(), "{backend} {mode:?}: {order:?}");
+        }
+    }
 }
