@@ -130,8 +130,7 @@ impl WhisperDictateApp {
     /// Start/Stop in the compact strip — reuses the exact same lifecycle calls as
     /// `global_controls`, so the worker behaves identically in either layout.
     fn compact_start_stop(&mut self, ui: &mut egui::Ui, palette: UiPalette) {
-        let is_stopped = self.runtime_state == RuntimeState::Stopped;
-        if is_stopped {
+        if !self.can_stop() {
             if self
                 .manual_start_button(ui, palette, egui::vec2(80.0, 30.0))
                 .clicked()

@@ -39,6 +39,12 @@ impl WhisperModelDownloads {
         }
     }
 
+    /// Keep `name` in the "being checked" state.
+    #[cfg(test)]
+    pub(in crate::ui) fn hold_check_for_tests(&self, name: &'static str) {
+        self.inner.lock().unwrap().verify_running.insert(name);
+    }
+
     pub(super) fn clear_verification(&self, name: &'static str) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.verify_cache.remove(name);

@@ -72,7 +72,7 @@ impl WhisperDictateApp {
     }
 
     pub(in crate::ui) fn stop_runtime(&mut self) {
-        self.waiting_start = None;
+        self.cancel_waiting_start();
         self.pending_runtime_settings = None;
         self.worker_ready = false;
         self.last_injection_failed = false;

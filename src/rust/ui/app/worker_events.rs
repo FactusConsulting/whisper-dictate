@@ -278,6 +278,7 @@ impl WhisperDictateApp {
     pub(in crate::ui) fn display_runtime_state(&self) -> RuntimeState {
         match self.runtime_state {
             RuntimeState::Running if !self.worker_ready => RuntimeState::Starting,
+            RuntimeState::Stopped if self.waiting_start.is_some() => RuntimeState::Starting,
             other => other,
         }
     }

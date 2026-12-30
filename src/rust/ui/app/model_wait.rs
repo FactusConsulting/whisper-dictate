@@ -11,6 +11,18 @@ pub(in crate::ui) enum WaitingStart {
 }
 
 impl WhisperDictateApp {
+    /// Whether there is something for Stop to stop, including a waiting start.
+    pub(in crate::ui) fn can_stop(&self) -> bool {
+        self.runtime_state != crate::runtime::RuntimeState::Stopped || self.waiting_start.is_some()
+    }
+
+    pub(super) fn cancel_waiting_start(&mut self) {
+        if self.waiting_start.take().is_some() {
+            self.settings_status.clear();
+            self.append_runtime_log("[ui] waiting start cancelled");
+        }
+    }
+
     /// Remember `start` and tell the user if the model is still being checked.
     pub(super) fn wait_for_model_check(&mut self, start: WaitingStart) -> bool {
         if !self.runtime_model_check_pending() {
