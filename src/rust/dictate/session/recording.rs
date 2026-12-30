@@ -111,6 +111,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
     }
 
     pub(super) fn discard_live(&mut self) {
+        self.meter_streamed(self.frame_buf.len());
         self.live_preview_samples = None;
         self.transcribe.cancel_live();
     }
@@ -313,6 +314,7 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         // Drain the buffer up-front so any early-return path leaves the
         // session ready for the next press.
         let buf = std::mem::take(&mut self.frame_buf);
+        self.meter_streamed(buf.len());
 
         // Restore audio-ducking BEFORE running transcription: doing it
         // here (not after transcription) means background media returns

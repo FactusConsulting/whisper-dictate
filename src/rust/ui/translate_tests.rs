@@ -127,6 +127,11 @@ fn states(tab: Tab) -> Vec<State> {
             cloud("groq", "whisper-large-v3-turbo"),
             cloud("custom", "my-model"),
             cloud("custom", crate::cloud_api::HVISKE_V6),
+            Box::new(|app| {
+                app.usage = ["local", "openai", "openai-live", "groq", "custom"]
+                    .map(|engine| (engine.to_owned(), 90.0))
+                    .into();
+            }),
         ],
         Tab::Shortcuts => vec![Box::new(|app| {
             local_only(app);

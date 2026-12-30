@@ -53,6 +53,7 @@ mod speech_choices;
 #[cfg(test)]
 #[path = "speech_tests.rs"]
 mod speech_tests;
+mod speech_usage;
 mod status_surface;
 #[cfg(test)]
 #[path = "status_surface_tests.rs"]

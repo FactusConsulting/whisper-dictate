@@ -334,3 +334,22 @@ fn post_mode_changed_preserves_a_dirty_post_mode_edit() {
     assert_eq!(app.settings.post_mode, "terminal");
     assert_eq!(app.saved_settings.post_mode, "clean");
 }
+
+/// The runtime writes the totals; the window reads them when a dictation ends.
+#[test]
+fn the_minutes_are_refreshed_after_finished_and_cancelled_recordings() {
+    let _lock = crate::test_env_lock::lock_env();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_string_lossy().into_owned();
+    let _guards = ["APPDATA", "XDG_STATE_HOME"].map(|name| EnvVarGuard::set(name, &path));
+    let mut app = test_app(AppSettings::default());
+    for (state, total) in [("ready", 30.0), ("cancelled", 60.0)] {
+        crate::usage::record(&crate::usage::default_path(), "openai-live", 30.0);
+        app.update_worker_status(&WorkerEvent {
+            event: "status".to_owned(),
+            state: Some(state.to_owned()),
+            payload: serde_json::json!({}),
+        });
+        assert_eq!(app.usage["openai-live"], total, "{state}");
+    }
+}

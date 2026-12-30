@@ -98,6 +98,7 @@ pub(super) fn test_app(settings: AppSettings) -> WhisperDictateApp {
         hotkey_capture: HotkeyCaptureState::default(),
         autostart_stage: AutostartStage::default(),
         waiting_start: None,
+        usage: Default::default(),
     }
 }
 

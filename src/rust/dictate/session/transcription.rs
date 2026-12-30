@@ -51,7 +51,10 @@ impl<T: TranscribeBackend, I: InjectBackend> DictateSession<T, I> {
         recording_s: &Value,
     ) -> Result<TranscriptDecision, SessionError> {
         let mut result = match self.transcribe.transcribe(buf, SR) {
-            Ok(result) => result,
+            Ok(result) => {
+                self.meter_submitted(&result);
+                result
+            }
             Err(err) => {
                 let (cause, metrics) = err.cause_and_audio();
                 let reason = if matches!(cause, TranscribeError::GpuMemory(_)) {

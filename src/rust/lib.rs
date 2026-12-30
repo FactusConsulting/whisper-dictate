@@ -105,6 +105,7 @@ mod live;
 pub mod model_capacity;
 mod realtime;
 mod speech_backend;
+mod usage;
 // Shared OS-cache helper (`user_cache_dir`) used by both
 // `audio::model_cache` (feature-gated) and `whisper::model_manager`
 // (unconditional). Extracted here to avoid a cross-module dependency that
