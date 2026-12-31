@@ -91,3 +91,14 @@ fn the_older_language_key_is_shown_and_replaced() {
         assert_eq!(profile["settings"], expected);
     }
 }
+
+#[test]
+fn an_empty_language_key_does_not_hide_the_other_one() {
+    for empty in [Value::Null, json!("")] {
+        let settings = json!({"language": empty, "lang": "en"});
+        let mut profiles = parse(&json!([{"settings": settings}]).to_string()).unwrap();
+        assert_eq!(setting(&profiles[0], "lang"), "en");
+        set_setting(&mut profiles[0], "lang", "");
+        assert_eq!(profiles[0]["settings"], json!({}));
+    }
+}
