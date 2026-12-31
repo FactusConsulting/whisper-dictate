@@ -4,7 +4,11 @@
 use serde_json::{json, Map, Value};
 
 /// Settings the form can change; others are listed as edited in JSON.
-pub(in crate::ui) const FORM_SETTINGS: &[&str] = &["lang", "inject_mode", "post_mode"];
+pub(in crate::ui) const FORM_SETTINGS: &[&str] =
+    &["lang", LANGUAGE_ALIAS, "inject_mode", "post_mode"];
+
+/// Another name for `lang`; the engine prefers it when both are present.
+const LANGUAGE_ALIAS: &str = "language";
 
 /// The profiles, or `None` when the text needs the JSON editor.
 pub(in crate::ui) fn parse(profiles_json: &str) -> Option<Vec<Map<String, Value>>> {
@@ -79,17 +83,28 @@ pub(in crate::ui) fn set_match(profile: &mut Map<String, Value>, rule: &str, tex
 
 /// The value of a setting; empty means the normal setting is used.
 pub(in crate::ui) fn setting(profile: &Map<String, Value>, key: &str) -> String {
-    match profile
-        .get("settings")
-        .and_then(|settings| settings.get(key))
-    {
-        None | Some(Value::Null) => String::new(),
+    let settings = profile.get("settings");
+    // The engine ignores empty values, so they must not hide the other key.
+    let stored = |key: &str| {
+        settings
+            .and_then(|settings| settings.get(key))
+            .filter(|value| !value.is_null() && value.as_str() != Some(""))
+    };
+    let value = match key {
+        "lang" => stored(LANGUAGE_ALIAS).or_else(|| stored(key)),
+        _ => stored(key),
+    };
+    match value {
+        None => String::new(),
         Some(Value::String(text)) => text.clone(),
         Some(other) => other.to_string(),
     }
 }
 
 pub(in crate::ui) fn set_setting(profile: &mut Map<String, Value>, key: &str, value: &str) {
+    if key == "lang" {
+        set_key(profile, "settings", LANGUAGE_ALIAS, None);
+    }
     let value = (!value.is_empty()).then(|| json!(value));
     set_key(profile, "settings", key, value);
 }
