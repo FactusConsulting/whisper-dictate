@@ -193,7 +193,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1438,7 +1438,7 @@ dependencies = [
  "epaint",
  "log",
  "profiling",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "type-map",
  "web-time",
  "wgpu",
@@ -2025,7 +2025,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "windows 0.62.2",
 ]
 
@@ -2338,7 +2338,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -2634,7 +2634,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "png",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "windows-sys 0.61.2",
 ]
 
@@ -2660,7 +2660,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "unicode-ident",
 ]
 
@@ -2673,7 +2673,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "indexmap",
  "rustc-hash 1.1.0",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -4234,7 +4234,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.4",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -4387,11 +4387,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.28"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dc5c747d4823c24c0773989248e657999da4f3e6eba09d54d797c5f3f74dced"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.28",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -4407,9 +4407,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.28"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285a655135c72c8fd80c76908cedb9aeff76faef0b3dc113efee16578a50aa0d"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4594,7 +4594,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "png",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "windows-sys 0.61.2",
 ]
 
@@ -4625,7 +4625,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-pki-types",
  "sha1",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -4786,7 +4786,7 @@ dependencies = [
  "log",
  "peniko",
  "smallvec",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -5123,7 +5123,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-wasm",
@@ -5214,7 +5214,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
@@ -5283,7 +5283,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "tray-icon",
  "tungstenite",
  "ureq",
@@ -5879,7 +5879,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.4",
- "thiserror 2.0.28",
+ "thiserror 2.0.32",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",
